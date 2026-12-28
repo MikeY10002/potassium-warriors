@@ -161,6 +161,8 @@ namespace Menu
 
             foreach (var gameMode in NetworkServerManager.Instance.Maps.Keys)
             {
+                if (NetworkProtocol.ClientVersion == 1 &&
+                    (gameMode == GameMode.Juggernaut || gameMode == GameMode.KnifeFlight)) continue;
                 if (gameMode == GameMode.None || gameMode == GameMode.SpecialGameMode || gameMode == GameMode.SpecialNormalGameMode) continue;
                 GameModeVoteItem itemUI = Instantiate(gameModePrefab, gameModeContent);
 

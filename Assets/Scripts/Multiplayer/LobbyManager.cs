@@ -233,7 +233,7 @@ namespace Multiplayer
             owner = SteamMatchmaking.GetLobbyOwner(lobbyId);
             // Debug.Log(owner.m_SteamID);
             string protocolVersion = SteamMatchmaking.GetLobbyData(lobbyId, NetworkProtocol.LobbyKey);
-            if (protocolVersion != NetworkProtocol.Version.ToString())
+            if (!int.TryParse(protocolVersion, out int protocol) || !NetworkProtocol.CanJoin(protocol))
             {
                 LeaveLobby();
                 if (UIManager.Instance)
@@ -242,7 +242,7 @@ namespace Multiplayer
                     FailedWindow window = Instantiate(PrefabManager.Instance.failedWindow, UIManager.Instance.transform)
                         .GetComponent<FailedWindow>();
                     window.SetTitle("Join Failed");
-                    window.SetReason("Incorrect version");
+                    window.SetReason("This lobby did not advertise a supported protocol (1 or 2).");
                 }
 
                 return;
@@ -281,17 +281,18 @@ namespace Multiplayer
                 return;
             }
             SteamFriends.SetRichPresence("server", lobbyId.ToString());
-            Connect();
+            Connect(protocol);
         }
 
-        void Connect()
+        void Connect(int protocol)
         {
             NetworkManager.Instance.SetCurrentServer(lobbyId.ToString());
             hostAddress = SteamMatchmaking.GetLobbyData(lobbyId, HostAddressKey);
 
             NetworkManager.Instance.connecting = true;
             // NetworkManager.Instance.Client.ChangeTransport(new SteamClient(NetworkServerManager.Instance.CashedSteamServer));
-            NetworkManager.Instance.Client.Connect(hostAddress, 5, NetworkManager.PlayerHostedDemoMessageHandlerGroupId, NetworkProtocol.ConnectMessage());
+            Debug.Log($"Joining Steam lobby with protocol {protocol}");
+            NetworkManager.Instance.Client.Connect(hostAddress, 5, NetworkManager.PlayerHostedDemoMessageHandlerGroupId, NetworkProtocol.ConnectMessage(protocol));
         }
 
         [HideInInspector]

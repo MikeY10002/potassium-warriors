@@ -47,7 +47,7 @@ namespace Web
             string cachePath = Path.Combine(Application.persistentDataPath, "manifest.json");
             string url = OverrideUrl() ?? Url;
 
-            string json = await HttpClient.GetText(url);
+            string json = await HttpClient.GetText(url, optional: true);
             if (Parse(json) is { } downloaded)
             {
                 Current = downloaded;
@@ -57,11 +57,20 @@ namespace Web
                 return;
             }
 
-            if (File.Exists(cachePath) && Parse(File.ReadAllText(cachePath)) is { } cached)
+            try
             {
-                Current = cached;
-                Debug.LogWarning("Manifest download failed, using the cached copy");
+                if (File.Exists(cachePath) && Parse(File.ReadAllText(cachePath)) is { } cached)
+                {
+                    Current = cached;
+                    Debug.LogWarning("Manifest download failed, using the cached copy");
+                    return;
+                }
             }
+            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
+            {
+                Debug.LogWarning($"Cannot read cached manifest: {e.Message}");
+            }
+            Debug.LogWarning("Manifest unavailable. Staff roles and official server labels are unavailable.");
         }
 
         static string OverrideUrl()

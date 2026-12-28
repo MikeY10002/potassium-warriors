@@ -382,8 +382,9 @@ namespace Multiplayer.Entity.Client
 
             player.playerState.SetValues(player.isLocal, data.SteamId, data.Name, (Team)team, !specter);
 
-            player.playerState.Health = message.GetInt();
-            player.playerState.MaxHealth = message.GetInt();
+            var spawnHealth = NetworkProtocol.ReadSpawnHealth(message, player.playerState.Health, player.playerState.MaxHealth);
+            player.playerState.Health = spawnHealth.health;
+            player.playerState.MaxHealth = spawnHealth.maximum;
             player.playerState.SetPlayerCosmetics(data.CosmeticIndex);
 
             player.InitializeWeaponManager();
@@ -781,7 +782,7 @@ namespace Multiplayer.Entity.Client
             if (list.TryGetValue(id, out var player))
             {
                 int health = message.GetInt();
-                player.playerState.MaxHealth = message.GetInt();
+                player.playerState.MaxHealth = NetworkProtocol.ReadHealMaximum(message, player.playerState.MaxHealth);
                 player.TakeHealth(health);
             }
         }

@@ -22,6 +22,22 @@ partial class Program
     static async Task<int> Main(string[] args)
     {
         Directory.CreateDirectory(Application.persistentDataPath);
+        await Test("protocol 1 joins and health messages", () => {
+            Check(NetworkProtocol.CanJoin(1) && NetworkProtocol.ConnectMessage(1).GetInt() == 1, "wrong handshake");
+            var empty = Riptide.Message.Create();
+            Check(NetworkProtocol.ReadSpawnHealth(empty, 100, 125) == (100, 125), "legacy spawn changed HP");
+            Check(NetworkProtocol.ReadHealMaximum(empty, 125) == 125, "legacy heal changed max HP");
+            return Task.CompletedTask;
+        });
+        await Test("fork hosting and protocol 2 health after legacy join", () => {
+            Check(!NetworkProtocol.CanJoin(0) && !NetworkProtocol.CanJoin(3), "unknown protocol accepted");
+            Check(!NetworkProtocol.IsCompatible(Riptide.Message.Create().AddInt(1)), "host accepted legacy client");
+            Check(NetworkProtocol.IsCompatible(NetworkProtocol.ConnectMessage()), "wrong local handshake");
+            var data = Riptide.Message.Create().AddInt(175).AddInt(200).AddInt(225);
+            Check(NetworkProtocol.ReadSpawnHealth(data, 100, 100) == (175, 200), "spawn lost bonus HP");
+            Check(NetworkProtocol.ReadHealMaximum(data, 100) == 225 && data.UnreadLength == 0, "wrong heal layout");
+            return Task.CompletedTask;
+        });
         await Test("killcam history and impact hold", () => {
             KillcamTests.Run();
             return Task.CompletedTask;

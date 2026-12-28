@@ -95,10 +95,11 @@ namespace Menu
             lobbyId = serverDetail.Id.m_SteamID;
             workshopIcon.SetActive(serverDetail.WorkshopEnable);
             playerCount.SetText($"{serverDetail.PlayerAmount}/{serverDetail.PlayerMaxAmount}");
-            nameText.SetText(serverDetail.Name);
+            bool compatible = NetworkProtocol.CanJoin(serverDetail.ProtocolVersion);
+            nameText.SetText(compatible ? serverDetail.Name : $"[Incompatible] {serverDetail.Name}");
             pingText.SetText($"{serverDetail.Ping} ms");
 
-            joinBtn.interactable = serverDetail.ProtocolVersion == NetworkProtocol.Version;
+            joinBtn.interactable = compatible;
             joinBtn.onClick.AddListener(UIManager.Instance.ButtonSound);
 
             if (serverDetail.IsPlayerHost)
@@ -114,7 +115,7 @@ namespace Menu
                 joinBtn.onClick.AddListener(delegate
                 {
                     SteamFriends.SetRichPresence("server", serverDetail.Id.ToString());
-                    ServerManager.Instance.Connect(serverDetail.NetAdr.GetIP(), serverDetail.NetAdr.GetConnectionPort());
+                    ServerManager.Instance.Connect(serverDetail.NetAdr.GetIP(), serverDetail.NetAdr.GetConnectionPort(), serverDetail.ProtocolVersion);
                 });
             }
 

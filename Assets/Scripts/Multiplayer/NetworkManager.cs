@@ -525,13 +525,15 @@ namespace Multiplayer
 
             UIManager.Instance.disConnectBtn.onClick.Invoke();
 
-            // Only custom rejections, like the protocol version check, carry a reason.
-            if (e.Message == null || e.Message.UnreadLength == 0) return;
+            string reason = e.Message != null && e.Message.UnreadLength > 0
+                ? e.Message.GetString()
+                : "The server did not accept the connection. Refresh the list or try another server.";
+            Debug.LogWarning($"Join failed (protocol {NetworkProtocol.ClientVersion}): {reason}");
 
             FailedWindow window = Instantiate(PrefabManager.Instance.failedWindow, UIManager.Instance.transform)
                 .GetComponent<FailedWindow>();
             window.SetTitle("Join Failed");
-            window.SetReason(e.Message.GetString());
+            window.SetReason(reason);
         }
 
         void ClientPlayerLeft(object sender, ClientDisconnectedEventArgs e)
