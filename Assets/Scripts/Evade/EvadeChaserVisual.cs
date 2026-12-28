@@ -1,0 +1,413 @@
+using System;
+using Manager;
+using PlayerCameraController;
+using UnityEngine;
+
+namespace Evade
+{
+    /// <summary>
+    /// Client-side flat meme-picture billboard chaser with loud looping 3D audio.
+    /// Uses SpriteRenderer (built-in Sprites-Default, proven in URP 12.1 standalone builds)
+    /// so chasers render reliably with crisp alpha transparency and world-space 3D audio rolloff.
+    /// </summary>
+    public sealed class EvadeChaserVisual : MonoBehaviour
+    {
+        private const float BillboardSize = 4.5f;
+        private const float BillboardHeightOffset = 2.45f;
+        private const float SpritePixelsPerUnit = 100f;
+        private const float PositionLerpSpeed = 16f;
+        private const float TeleportSnapDistance = 10f;
+
+        public ushort ChaserId { get; private set; }
+        public byte VariantIndex { get; private set; }
+        public EvadeChaserState CurrentState { get; private set; } = EvadeChaserState.Wander;
+
+        private Transform _billboardTransform;
+        private SpriteRenderer _spriteRenderer;
+        private Sprite _runtimeSprite;
+        private AudioSource _audioSource;
+        private AudioSource _boostAudioSource;
+        private AudioClip[] _audioClips;
+        private int _lastAudioClipIndex = -1;
+        private bool _useNativeAudioLoop = true;
+        private float _shortClipReplayTimer;
+        private Light _flickerLight;
+        private float _flickerSeed;
+        private Vector3 _targetPosition;
+        private float _visibilityAlpha = 1f;
+        private float _knockbackFlashTimer;
+
+        public void Initialize(ushort chaserId, byte variantIndex, Vector3 initialPosition, float visibilityAlpha)
+        {
+            ChaserId = chaserId;
+            VariantIndex = variantIndex;
+            _targetPosition = initialPosition;
+            _visibilityAlpha = Mathf.Clamp01(visibilityAlpha);
+            _flickerSeed = (chaserId * 1.73f) + (variantIndex * 3.11f);
+            transform.position = initialPosition;
+            transform.localScale = Vector3.one;
+
+            try
+            {
+                BuildBillboardVisual();
+            }
+            catch (Exception ex)
+            {
+                Debug.LogException(ex);
+            }
+
+            try
+            {
+                BuildFlickerLight();
+            }
+            catch (Exception ex)
+            {
+                Debug.LogException(ex);
+            }
+
+            try
+            {
+                BuildAudioSource();
+            }
+            catch (Exception ex)
+            {
+                Debug.LogException(ex);
+            }
+
+            SetVisibilityAlpha(_visibilityAlpha);
+        }
+
+        public void ApplyNetworkState(Vector3 serverPosition, EvadeChaserState state)
+        {
+            CurrentState = state;
+            if ((serverPosition - transform.position).sqrMagnitude > TeleportSnapDistance * TeleportSnapDistance)
+            {
+                transform.position = serverPosition;
+            }
+
+            _targetPosition = serverPosition;
+
+            if (_audioSource != null)
+            {
+                float targetPitch;
+                switch (state)
+                {
+                    case EvadeChaserState.Chase:
+                        targetPitch = 1.12f;
+                        break;
+                    case EvadeChaserState.Staggered:
+                        targetPitch = 0.78f;
+                        break;
+                    default:
+                        targetPitch = 1.0f;
+                        break;
+                }
+
+                _audioSource.pitch = targetPitch;
+                if (_boostAudioSource != null)
+                {
+                    _boostAudioSource.pitch = targetPitch;
+                }
+            }
+        }
+
+        public void TriggerKnockbackFlash(float durationSeconds)
+        {
+            if (durationSeconds > _knockbackFlashTimer)
+            {
+                _knockbackFlashTimer = durationSeconds;
+            }
+
+            ApplyEffectiveVisibility();
+        }
+
+        public void SetVisibilityAlpha(float alpha)
+        {
+            _visibilityAlpha = Mathf.Clamp01(alpha);
+            ApplyEffectiveVisibility();
+        }
+
+        private void ApplyEffectiveVisibility()
+        {
+            float effectiveAlpha = _knockbackFlashTimer > 0f ? Mathf.Max(_visibilityAlpha, 0.85f) : _visibilityAlpha;
+            Color tint = _knockbackFlashTimer > 0f
+                ? new Color(1f, 0.55f, 0.45f, effectiveAlpha)
+                : new Color(1f, 1f, 1f, effectiveAlpha);
+
+            if (_spriteRenderer != null)
+            {
+                _spriteRenderer.color = tint;
+                _spriteRenderer.enabled = effectiveAlpha > 0.01f;
+            }
+
+            if (_flickerLight != null)
+            {
+                _flickerLight.enabled = effectiveAlpha > 0.01f;
+            }
+        }
+
+        private void Update()
+        {
+            transform.position = Vector3.Lerp(transform.position, _targetPosition, Mathf.Clamp01(Time.deltaTime * PositionLerpSpeed));
+            if (_knockbackFlashTimer > 0f)
+            {
+                _knockbackFlashTimer -= Time.deltaTime;
+                if (_knockbackFlashTimer <= 0f)
+                {
+                    _knockbackFlashTimer = 0f;
+                    ApplyEffectiveVisibility();
+                }
+            }
+
+            if (_flickerLight != null && _flickerLight.enabled)
+            {
+                float t = Time.time;
+                float pulse = 0.55f
+                    + 0.25f * Mathf.Sin((t * 11.5f) + _flickerSeed)
+                    + 0.20f * Mathf.Sin((t * 27.3f) + _flickerSeed * 2.1f);
+                float baseIntensity = CurrentState == EvadeChaserState.Chase ? 2.8f : 1.65f;
+                _flickerLight.intensity = Mathf.Max(0.25f, baseIntensity * pulse);
+            }
+
+            if (!_useNativeAudioLoop && _audioSource != null && !_audioSource.isPlaying)
+            {
+                if (_audioClips != null && _audioClips.Length > 1)
+                {
+                    // Multi-variant audio (e.g. 08_hunter__01..07): immediately chain another random clip
+                    // (never repeating the same clip twice in a row) so the nextbot keeps making constant noise.
+                    AudioClip nextClip = PickNextAudioClip();
+                    if (nextClip != null)
+                    {
+                        PlaySyncedAudioClip(nextClip);
+                    }
+                }
+                else if (_audioSource.clip != null)
+                {
+                    _shortClipReplayTimer -= Time.deltaTime;
+                    if (_shortClipReplayTimer <= 0f)
+                    {
+                        PlaySyncedAudioClip(_audioSource.clip);
+                        _shortClipReplayTimer = EvadeAssetPairing.GetShortClipRepeatGap(CurrentState == EvadeChaserState.Chase);
+                    }
+                }
+            }
+        }
+
+        private void LateUpdate()
+        {
+            if (_billboardTransform == null)
+            {
+                return;
+            }
+
+            Transform cam = ResolveActiveCamera();
+            if (cam == null)
+            {
+                return;
+            }
+
+            // Cylindrical billboard: face the camera horizontally so the flat picture stays upright and stares at the player.
+            Vector3 toCamera = cam.position - _billboardTransform.position;
+            toCamera.y = 0f;
+            if (toCamera.sqrMagnitude > 0.0001f)
+            {
+                // SpriteRenderer front faces -Z (left edge = -X, right edge = +X when viewed from -Z),
+                // so LookRotation(-toCamera) keeps the meme upright and un-mirrored toward the camera.
+                _billboardTransform.rotation = Quaternion.LookRotation(-toCamera.normalized, Vector3.up);
+            }
+        }
+
+        private void OnDestroy()
+        {
+            if (_audioSource != null)
+            {
+                _audioSource.Stop();
+                _audioSource.clip = null;
+            }
+
+            if (_boostAudioSource != null)
+            {
+                _boostAudioSource.Stop();
+                _boostAudioSource.clip = null;
+            }
+
+            if (_runtimeSprite != null)
+            {
+                Destroy(_runtimeSprite);
+                _runtimeSprite = null;
+            }
+        }
+
+        private void BuildBillboardVisual()
+        {
+            GameObject billboardGo = new GameObject("ChaserBillboard");
+            billboardGo.transform.SetParent(transform, false);
+            billboardGo.transform.localPosition = new Vector3(0f, BillboardHeightOffset, 0f);
+            billboardGo.transform.localRotation = Quaternion.identity;
+
+            _billboardTransform = billboardGo.transform;
+            _spriteRenderer = billboardGo.AddComponent<SpriteRenderer>();
+            _spriteRenderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            _spriteRenderer.receiveShadows = false;
+            _spriteRenderer.color = Color.white;
+
+            Texture2D texture = EvadeAssetLibrary.GetChaserTexture(VariantIndex, out _);
+            if (texture != null && texture.width > 0 && texture.height > 0)
+            {
+                // FullRect avoids CPU pixel reads so non-readable compressed GPU textures work in standalone builds.
+                _runtimeSprite = Sprite.Create(
+                    texture,
+                    new Rect(0f, 0f, texture.width, texture.height),
+                    new Vector2(0.5f, 0.5f),
+                    SpritePixelsPerUnit,
+                    0,
+                    SpriteMeshType.FullRect);
+                _spriteRenderer.sprite = _runtimeSprite;
+
+                EvadeAssetPairing.ComputeBillboardScale(
+                    texture.width,
+                    texture.height,
+                    BillboardSize,
+                    out float worldWidth,
+                    out float worldHeight);
+
+                float nativeWidth = texture.width / SpritePixelsPerUnit;
+                float nativeHeight = texture.height / SpritePixelsPerUnit;
+                billboardGo.transform.localScale = new Vector3(
+                    nativeWidth > 0.0001f ? worldWidth / nativeWidth : 1f,
+                    nativeHeight > 0.0001f ? worldHeight / nativeHeight : 1f,
+                    1f);
+                billboardGo.transform.localPosition = new Vector3(0f, (worldHeight * 0.5f) + 0.22f, 0f);
+            }
+        }
+
+        private void BuildFlickerLight()
+        {
+            GameObject lightGo = new GameObject("ChaserFlickerLight");
+            lightGo.transform.SetParent(transform, false);
+            lightGo.transform.localPosition = new Vector3(0f, BillboardHeightOffset, 0f);
+
+            _flickerLight = lightGo.AddComponent<Light>();
+            _flickerLight.type = LightType.Point;
+            _flickerLight.color = new Color(1f, 0.24f, 0.16f, 1f);
+            _flickerLight.range = 11.5f;
+            _flickerLight.intensity = 1.65f;
+            _flickerLight.shadows = LightShadows.None;
+        }
+
+        private void BuildAudioSource()
+        {
+            EvadeAssetLibrary.GetChaserTexture(VariantIndex, out string texName);
+            _audioClips = EvadeAssetLibrary.GetChaserAudioClips(VariantIndex, texName);
+            _lastAudioClipIndex = -1;
+
+            bool hasMultipleAudioClips = _audioClips != null && _audioClips.Length > 1;
+            AudioClip initialClip = PickNextAudioClip();
+
+            _useNativeAudioLoop = !hasMultipleAudioClips
+                && (initialClip == null || EvadeAssetPairing.ShouldUseNativeLoop(initialClip.length));
+            _shortClipReplayTimer = EvadeAssetPairing.GetShortClipRepeatGap(false);
+
+            // Unity's CustomRolloff curve X-axis is world distance in meters [0, maxDistance], NOT normalized [0, 1].
+            EvadeProximityMath.AudioRolloffPoint[] points = EvadeProximityMath.BuildChaserAudioRolloffPoints(
+                EvadeProximityMath.DefaultChaserAudioMinDistance,
+                EvadeProximityMath.DefaultChaserAudioMaxDistance);
+            Keyframe[] keys = new Keyframe[points.Length];
+            for (int i = 0; i < points.Length; i++)
+            {
+                keys[i] = new Keyframe(points[i].DistanceMeters, points[i].Volume);
+            }
+
+            AnimationCurve rolloffCurve = new AnimationCurve(keys);
+
+            _audioSource = CreateConfiguredChaserAudioSource(initialClip, rolloffCurve, volume: 1.0f, spread: 90f);
+            // Stacked phase-aligned 3D boost source punches cleanly above Unity's 1.0 single-source cap while still obeying SFX volume.
+            _boostAudioSource = CreateConfiguredChaserAudioSource(initialClip, rolloffCurve, volume: 0.85f, spread: 110f);
+
+            if (initialClip != null)
+            {
+                PlaySyncedAudioClip(initialClip);
+            }
+        }
+
+        private AudioClip PickNextAudioClip()
+        {
+            if (_audioClips == null || _audioClips.Length == 0)
+            {
+                return null;
+            }
+
+            int nextIdx = EvadeAssetPairing.PickNextAudioVariantIndex(
+                _audioClips.Length,
+                _lastAudioClipIndex,
+                max => UnityEngine.Random.Range(0, max));
+            if (nextIdx < 0 || nextIdx >= _audioClips.Length)
+            {
+                return null;
+            }
+
+            _lastAudioClipIndex = nextIdx;
+            return _audioClips[nextIdx];
+        }
+
+        private void PlaySyncedAudioClip(AudioClip clip)
+        {
+            if (clip == null || _audioSource == null)
+            {
+                return;
+            }
+
+            _audioSource.Stop();
+            _audioSource.clip = clip;
+            _audioSource.Play();
+
+            if (_boostAudioSource != null)
+            {
+                _boostAudioSource.Stop();
+                _boostAudioSource.clip = clip;
+                _boostAudioSource.Play();
+            }
+        }
+
+        private AudioSource CreateConfiguredChaserAudioSource(AudioClip clip, AnimationCurve rolloffCurve, float volume, float spread)
+        {
+            AudioSource source = gameObject.AddComponent<AudioSource>();
+            if (Audio.AudioManager.Instance != null && Audio.AudioManager.Instance.soundEffect != null)
+            {
+                source.outputAudioMixerGroup = Audio.AudioManager.Instance.soundEffect;
+            }
+
+            source.clip = clip;
+            source.loop = _useNativeAudioLoop;
+            source.spatialBlend = 1f;
+            source.minDistance = EvadeProximityMath.DefaultChaserAudioMinDistance;
+            source.maxDistance = EvadeProximityMath.DefaultChaserAudioMaxDistance;
+            source.rolloffMode = AudioRolloffMode.Custom;
+            source.SetCustomCurve(AudioSourceCurveType.CustomRolloff, rolloffCurve);
+            source.volume = volume;
+            source.dopplerLevel = 0f;
+            source.spread = spread;
+            source.priority = 0;
+            source.bypassEffects = true;
+            source.bypassListenerEffects = true;
+            source.bypassReverbZones = true;
+            source.playOnAwake = false;
+            return source;
+        }
+
+        private static Transform ResolveActiveCamera()
+        {
+            if (ListenerManager.Instance != null && ListenerManager.Instance.cameraTransform != null)
+            {
+                return ListenerManager.Instance.cameraTransform;
+            }
+
+            if (MoveCamera.Instance != null && MoveCamera.Instance.camTransform != null)
+            {
+                return MoveCamera.Instance.camTransform;
+            }
+
+            return Camera.main != null ? Camera.main.transform : null;
+        }
+    }
+}

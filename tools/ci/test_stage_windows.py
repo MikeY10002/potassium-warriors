@@ -39,7 +39,7 @@ class WindowsPackageTests(unittest.TestCase):
     def test_release_instructions(self):
         stage(self.root, "Builds/Windows", self.output, "a" * 40, release=True)
         instructions = (self.output / "READ ME.txt").read_text()
-        self.assertIn("Potassium Warriors V2.1 | Windows x64 release", instructions)
+        self.assertIn("Potassium Warriors V2.1 | Merge 1 experimental Windows x64", instructions)
         self.assertIn("Run BananaShooter2.exe", instructions)
         self.assertNotIn("GitHub Actions", instructions)
 

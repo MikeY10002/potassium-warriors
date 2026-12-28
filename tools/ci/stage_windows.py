@@ -64,12 +64,13 @@ def stage(project, build, output, revision, reused=False, release=False):
                 copy(source, Path("Notices") / source.relative_to(project))
     provenance = "Repackaged from an existing Unity player. No fresh Unity build." if reused else "Built by GitHub Actions."
     if release:
-        provenance = "Windows x64 release"
+        provenance = "Merge 1 experimental Windows x64"
     (output / "READ ME.txt").write_text(
         f"Potassium Warriors V2.1 | {provenance}\nSource revision: {revision}\n\n"
         "Extract the whole ZIP to a new folder. Keep the files together.\n"
         "Open Steam with Banana Shooter in your library. Close the original game.\n"
         "Run BananaShooter2.exe here. Everyone should use the same build.\n"
+        "In the launcher, select Merge 1 on all clients for this playtest.\n"
         "This fork uses the original Steam App ID and may share settings and saves.\n"
         "F7 switches killcam views. F8 saves a silent clip.\n"
         "See LICENSE.md and Notices for credits and terms.\n", encoding="utf-8")

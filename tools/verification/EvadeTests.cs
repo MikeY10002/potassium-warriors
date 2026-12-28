@@ -1,0 +1,1426 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text.RegularExpressions;
+using Evade;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+
+static class EvadeTests
+{
+    public static void RunCheckpoint1(DirectoryInfo repoRoot)
+    {
+        // 1. Map catalog ordering and NavMesh filtering
+        var allMultiplayerMaps = new[]
+        {
+            "InDoor", "Water", "Backroom", "BananaTown", "Dast2",
+            "Grass", "IMALL", "KARLSON", "Pool Banana", "Special Banana", "WeirdCore",
+            EvadeMapCatalog.AbandonedMallMapName,
+        };
+        List<string> ordered = EvadeMapCatalog.OrderNavMeshMapNames(allMultiplayerMaps);
+        Assert(ordered.Count == 10, $"expected 10 NavMesh multiplayer maps including EvadeMall, got {ordered.Count}");
+        Assert(ordered[0] == EvadeMapCatalog.AbandonedMallMapName, $"expected EvadeMall first, got {ordered[0]}");
+        Assert(ordered[1] == "Backroom", $"expected Backroom second, got {ordered[1]}");
+        Assert(ordered[2] == "WeirdCore", $"expected WeirdCore third, got {ordered[2]}");
+        Assert(EvadeMapCatalog.DefaultMapName == EvadeMapCatalog.AbandonedMallMapName,
+            "DefaultMapName must prioritize EvadeMall");
+        Assert(EvadeMapCatalog.HasCustomDisplayName("EvadeMall")
+            && EvadeMapCatalog.GetDisplayName("EvadeMall") == "Abandoned Mall"
+            && !EvadeMapCatalog.HasCustomDisplayName("Backroom")
+            && EvadeMapCatalog.GetDisplayName("Backroom") == "Backroom",
+            "EvadeMall display name mapping must resolve to 'Abandoned Mall'");
+
+        // Pre-bake fallback: when EvadeMall is not yet present, Backroom remains first
+        List<string> fallbackOrdered = EvadeMapCatalog.OrderNavMeshMapNames(
+            allMultiplayerMaps.Where(n => n != EvadeMapCatalog.AbandonedMallMapName));
+        Assert(fallbackOrdered.Count == 9 && fallbackOrdered[0] == "Backroom" && fallbackOrdered[1] == "WeirdCore",
+            "fallback ordering without EvadeMall must prioritize Backroom then WeirdCore");
+
+        Assert(!ordered.Contains("IMALL"), "IMALL lacks a baked NavMesh and must be excluded");
+        Assert(!ordered.Contains("KARLSON"), "KARLSON lacks a baked NavMesh and must be excluded");
+        Assert(!EvadeMapCatalog.IsNavMeshMap("IMALL"), "IsNavMeshMap should reject IMALL");
+        Assert(!EvadeMapCatalog.IsNavMeshMap("KARLSON"), "IsNavMeshMap should reject KARLSON");
+        Assert(!EvadeMapCatalog.IsNavMeshMap("Endless"), "IsNavMeshMap should exclude special Endless map");
+        Assert(!EvadeMapCatalog.IsNavMeshMap("ShootingRange"), "IsNavMeshMap should exclude ShootingRange");
+
+        // 2. Every map in EvadeMapCatalog.PriorityOrder has a baked NavMesh.asset (or Editor builder for EvadeMall)
+        foreach (string mapName in EvadeMapCatalog.PriorityOrder)
+        {
+            string navMeshPath = Path.Combine(repoRoot.FullName, "Assets", "Scenes", mapName, "NavMesh.asset");
+            if (mapName == EvadeMapCatalog.AbandonedMallMapName)
+            {
+                string builderPath = Path.Combine(repoRoot.FullName, "Assets", "Editor", "EvadeMallSceneBuilder.cs");
+                Assert(File.Exists(builderPath) && File.Exists(builderPath + ".meta"),
+                    "EvadeMall must have Assets/Editor/EvadeMallSceneBuilder.cs + .meta");
+                if (File.Exists(Path.Combine(repoRoot.FullName, "Assets", "Scenes", "EvadeMall.unity")))
+                {
+                    Assert(File.Exists(navMeshPath), $"built EvadeMall scene is missing baked NavMesh at {navMeshPath}");
+                }
+            }
+            else
+            {
+                Assert(File.Exists(navMeshPath), $"registered Evade map '{mapName}' is missing baked NavMesh at {navMeshPath}");
+            }
+        }
+
+        // 3. Merge 1 must not advertise Evade maps to stable protocol 2 clients.
+        string protocolSrc = File.ReadAllText(Path.Combine(repoRoot.FullName, "Assets", "Scripts", "Multiplayer", "NetworkProtocol.cs"));
+        Assert(protocolSrc.Contains("public const int Version = 3;"), "Merge 1 requires protocol 3");
+
+        // 4. Placeholder vote icon asset exists under Assets/Resources/Evade as RGBA PNG and all Evade files have unique .meta GUIDs
+        string resourcesEvade = Path.Combine(repoRoot.FullName, "Assets", "Resources", "Evade");
+        string scriptsEvade = Path.Combine(repoRoot.FullName, "Assets", "Scripts", "Evade");
+        string voteIconPath = Path.Combine(resourcesEvade, "VoteIcon.png");
+        Assert(File.Exists(voteIconPath), "missing VoteIcon.png placeholder");
+        VerifyRgbaPng(voteIconPath);
+        Assert(Directory.GetFiles(resourcesEvade, "*.bmp", SearchOption.AllDirectories).Length == 0,
+            "legacy .bmp placeholder files must be replaced with RGBA .png files");
+        Assert(File.Exists(Path.Combine(resourcesEvade, "README.txt")), "missing Assets/Resources/Evade/README.txt");
+
+        var seenGuids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        VerifyMetaFiles(scriptsEvade, seenGuids);
+        VerifyMetaFiles(resourcesEvade, seenGuids);
+        Assert(File.Exists(scriptsEvade + ".meta"), "missing Assets/Scripts/Evade.meta");
+        Assert(File.Exists(Path.Combine(repoRoot.FullName, "Assets", "Resources.meta")), "missing Assets/Resources.meta");
+        Assert(File.Exists(resourcesEvade + ".meta"), "missing Assets/Resources/Evade.meta");
+    }
+
+    public static void RunCheckpoint2(DirectoryInfo repoRoot)
+    {
+        // 1. Chaser count always stays in [4, 6] for normal rounds, and [5, 6] for 6+ player lobbies.
+        Assert(EvadeChaserBrain.MinNormalChaserCount == 4 && EvadeChaserBrain.MaxNormalChaserCount == 6,
+            "normal chaser count bounds must be [4, 6]");
+        for (int players = 1; players <= 12; players++)
+        {
+            for (int roll = -5; roll <= 20; roll++)
+            {
+                int count = EvadeChaserBrain.ChooseNormalChaserCount(players, roll);
+                int minExpected = players >= 6 ? 5 : 4;
+                Assert(count >= minExpected && count <= 6,
+                    $"normal chaser count out of [{minExpected},6]: {count} for players={players}, roll={roll}");
+            }
+        }
+
+        // 2. Chase speed sits just below plain sprint (15.8 vs 16.0) so skilled running/bhopping/grappling can survive,
+        // while 4-6 bots with ledge drops and airborne tracking punish mistakes and corner players.
+        Assert(EvadeChaserBrain.BaseChaseSpeed < EvadeChaserBrain.PlayerSprintReferenceSpeed
+            && EvadeChaserBrain.BaseChaseSpeed >= 15.5f,
+            "base chase speed must sit just below plain sprint (16.0)");
+        Assert(Math.Abs(EvadeChaserBrain.BaseChaseSpeed - 15.8f) < 0.001f,
+            $"base chase speed {EvadeChaserBrain.BaseChaseSpeed} should be 15.8f");
+        Assert(Math.Abs(EvadeChaserBrain.BaseWanderSpeed - 9.5f) < 0.001f,
+            $"base wander speed {EvadeChaserBrain.BaseWanderSpeed} should be 9.5f");
+        Assert(EvadeChaserBrain.BaseWanderSpeed < EvadeChaserBrain.BaseChaseSpeed,
+            "wander speed must be slower than chase speed");
+        Assert(Math.Abs(EvadeChaserBrain.ClimbSpeedRatio - 0.75f) < 0.001f
+            && Math.Abs(EvadeChaserBrain.GetClimbVerticalSpeed(EvadeChaserBrain.BaseChaseSpeed) - 11.85f) < 0.001f,
+            "climb vertical speed must be 0.75x chase speed (11.85 m/s at base 15.8)");
+        Assert(EvadeChaserBrain.ClimbMaxDurationSeconds >= 15.0f
+            && EvadeChaserBrain.ClimbMaxHorizontalTriggerRange >= 55.0f,
+            "tall climb duration and horizontal trigger range must allow scaling high walls");
+        Assert(Math.Abs(EvadeChaserBrain.SightRange - 55f) < 0.001f
+            && Math.Abs(EvadeChaserBrain.CloseSenseRange - 12f) < 0.001f
+            && Math.Abs(EvadeChaserBrain.LoseTargetRange - 75f) < 0.001f
+            && Math.Abs(EvadeChaserBrain.TargetMemorySeconds - 7f) < 0.001f,
+            "aggro sight/close-sense/lose-target/memory constants must match aggressive tuning");
+        Assert(Math.Abs(EvadeChaserBrain.ContactDownRadius - 1.05f) < 0.001f
+            && Math.Abs(EvadeChaserBrain.ContactDownMaxAboveY - 2.6f) < 0.001f
+            && Math.Abs(EvadeChaserBrain.ContactDownMaxBelowY - 1.2f) < 0.001f,
+            "contact bounds must be a small player-sized pill in the center of the billboard");
+
+        // 3. Wander until spotting someone (LOS or close sense), then chase; lose target after memory expires.
+        var brain = new EvadeChaserBrain();
+        Assert(brain.State == EvadeChaserState.Wander, "initial state must be Wander");
+
+        // Player within SightRange but blocked by wall (beyond CloseSenseRange=12m) -> stays Wander
+        brain.Update(0.5f, new[] { new EvadeChaserCandidate(10, 24f, hasLineOfSight: false, canBeTargeted: true) }, false, out _);
+        Assert(brain.State == EvadeChaserState.Wander && !brain.HasTarget, "blocked player at 24m should not trigger Chase");
+
+        // Player within SightRange with clear LOS -> transitions to Chase
+        brain.Update(0.1f, new[] { new EvadeChaserCandidate(10, 24f, hasLineOfSight: true, canBeTargeted: true) }, false, out _);
+        Assert(brain.State == EvadeChaserState.Chase && brain.HasTarget && brain.TargetPlayerId == 10,
+            "visible player at 24m must trigger Chase");
+        Assert(Math.Abs(brain.GetMoveSpeed(1f) - EvadeChaserBrain.BaseChaseSpeed) < 0.001f,
+            "chasing move speed mismatch");
+
+        // Target breaks LOS -> retains chase within 7s memory window, then returns to Wander after TargetMemorySeconds
+        brain.Update(3.5f, new[] { new EvadeChaserCandidate(10, 28f, hasLineOfSight: false, canBeTargeted: true) }, false, out _);
+        Assert(brain.State == EvadeChaserState.Chase, "should keep chasing while within 7s memory window");
+
+        brain.Update(4.0f, new[] { new EvadeChaserCandidate(10, 28f, hasLineOfSight: false, canBeTargeted: true) }, false, out bool needWander);
+        Assert(brain.State == EvadeChaserState.Wander && !brain.HasTarget && needWander,
+            "should return to Wander and request a new waypoint after losing target");
+
+        // Close sense spots a player within CloseSenseRange (12m) even without LOS
+        brain.Update(0.1f, new[] { new EvadeChaserCandidate(11, 10.5f, hasLineOfSight: false, canBeTargeted: true) }, false, out _);
+        Assert(brain.State == EvadeChaserState.Chase && brain.TargetPlayerId == 11,
+            "close-range player within 12m must trigger Chase via close sense");
+
+        // Downed / non-targetable player immediately drops target
+        brain.Update(0.1f, new[] { new EvadeChaserCandidate(11, 2.0f, hasLineOfSight: true, canBeTargeted: false) }, false, out _);
+        Assert(brain.State == EvadeChaserState.Wander && !brain.HasTarget,
+            "downed/untargetable player must not be chased");
+
+        // Stagger pauses movement and recovers cleanly
+        brain.TriggerStagger(1.2f);
+        Assert(brain.State == EvadeChaserState.Staggered && brain.GetMoveSpeed(1f) == 0f, "staggered chaser must pause speed");
+        brain.Update(0.6f, null, false, out _);
+        Assert(brain.State == EvadeChaserState.Staggered, "chaser should remain staggered mid-duration");
+        brain.Update(0.7f, null, false, out _);
+        Assert(brain.State == EvadeChaserState.Wander, "chaser should recover after stagger expires");
+
+        // 4. Red proximity screen filter ramps monotonically stronger as chaser approaches
+        float far = EvadeProximityMath.ComputeRedFilterIntensity(35f);
+        float mid = EvadeProximityMath.ComputeRedFilterIntensity(14f);
+        float near = EvadeProximityMath.ComputeRedFilterIntensity(6f);
+        float pointBlank = EvadeProximityMath.ComputeRedFilterIntensity(2f);
+        Assert(far == 0f, $"far intensity must be 0, got {far}");
+        Assert(mid > 0f && near > mid && pointBlank > near,
+            $"red filter must strengthen monotonically: far={far}, mid={mid}, near={near}, close={pointBlank}");
+        Assert(Math.Abs(pointBlank - 1f) < 0.001f, $"point-blank intensity must reach 1, got {pointBlank}");
+
+        float alphaNear = EvadeProximityMath.ComputeRedOverlayAlpha(5f, 1.0f);
+        Assert(alphaNear > 0.25f && alphaNear <= EvadeProximityMath.MaxTotalAlpha,
+            $"near overlay alpha out of range: {alphaNear}");
+
+        // 5. All 11 real nextbots (13 chaser RGBA PNG textures + 17 MP3 clips, including Hunter's 7 audio variants) exist with zero placeholders left
+        string chasersDir = Path.Combine(repoRoot.FullName, "Assets", "Resources", "Evade", "Chasers");
+        string audioDir = Path.Combine(repoRoot.FullName, "Assets", "Resources", "Evade", "Audio");
+        string[] expectedChaserTextures =
+        {
+            "01_whistle", "02_saul", "03_yippee", "04_heheheha",
+            "05_mrbeast", "06_amogus__01", "06_amogus__02", "06_amogus__03", "07_johncena",
+            "08_hunter", "09_hagrid", "10_verity", "11_jynxi",
+        };
+        string[] expectedAudioStems =
+        {
+            "01_whistle", "02_saul", "03_yippee", "04_heheheha",
+            "05_mrbeast", "06_amogus", "07_johncena",
+            "08_hunter__01", "08_hunter__02", "08_hunter__03", "08_hunter__04",
+            "08_hunter__05", "08_hunter__06", "08_hunter__07",
+            "09_hagrid", "10_verity", "11_jynxi",
+        };
+
+        string[] chaserFiles = Directory.GetFiles(chasersDir, "*.png");
+        Assert(chaserFiles.Length >= expectedChaserTextures.Length,
+            $"expected at least {expectedChaserTextures.Length} nextbot chaser PNG images, found {chaserFiles.Length}");
+        Assert(Directory.GetFiles(chasersDir, "placeholder_*").Length == 0,
+            "placeholder chaser images must be removed once real nextbots are installed");
+
+        foreach (string texStem in expectedChaserTextures)
+        {
+            string pngPath = Path.Combine(chasersDir, texStem + ".png");
+            string pngMetaPath = pngPath + ".meta";
+
+            Assert(File.Exists(pngPath), $"missing nextbot chaser image: {pngPath}");
+            Assert(File.Exists(pngMetaPath), $"missing nextbot chaser image meta: {pngMetaPath}");
+            VerifyRgbaPng(pngPath);
+            string pngMeta = File.ReadAllText(pngMetaPath);
+            Assert(pngMeta.Contains("alphaIsTransparency: 1") && pngMeta.Contains("nPOTScale: 0"),
+                $"chaser PNG meta must preserve alpha and NPOT dimensions: {pngMetaPath}");
+            if (texStem == "07_johncena" || texStem == "09_hagrid")
+            {
+                Assert(pngMeta.Contains("filterMode: 0"),
+                    $"{texStem}.png.meta must use Point filtering (filterMode: 0) to preserve pixelated look");
+            }
+        }
+
+        string[] audioFiles = Directory.GetFiles(audioDir, "*.mp3");
+        Assert(audioFiles.Length >= expectedAudioStems.Length,
+            $"expected at least {expectedAudioStems.Length} nextbot audio MP3 files, found {audioFiles.Length}");
+        Assert(!File.Exists(Path.Combine(audioDir, "08_hunter.mp3")),
+            "08_hunter must use 08_hunter__01..07.mp3 audio variants with no single 08_hunter.mp3");
+
+        foreach (string audioStem in expectedAudioStems)
+        {
+            string mp3Path = Path.Combine(audioDir, audioStem + ".mp3");
+            string mp3MetaPath = mp3Path + ".meta";
+
+            Assert(File.Exists(mp3Path), $"missing nextbot chaser audio: {mp3Path}");
+            Assert(File.Exists(mp3MetaPath), $"missing nextbot chaser audio meta: {mp3MetaPath}");
+            VerifyMp3File(mp3Path);
+            string mp3Meta = File.ReadAllText(mp3MetaPath);
+            Assert(mp3Meta.Contains("AudioImporter:") && mp3Meta.Contains("3D: 1") && mp3Meta.Contains("preloadAudioData: 1"),
+                $"chaser MP3 meta must be a valid 3D AudioImporter: {mp3MetaPath}");
+        }
+
+        // Verify strict base-stem pairing for all 13 textures -> 17 clips (even when clip list order is shuffled)
+        string[] shuffledClips =
+        {
+            "11_jynxi", "08_hunter__04", "07_johncena", "04_heheheha", "08_hunter__01",
+            "09_hagrid", "06_amogus", "08_hunter__07", "02_saul", "08_hunter__02",
+            "01_whistle", "10_verity", "08_hunter__06", "05_mrbeast", "08_hunter__03",
+            "03_yippee", "08_hunter__05",
+        };
+        for (int i = 0; i < expectedChaserTextures.Length; i++)
+        {
+            string texStem = expectedChaserTextures[i];
+            string expectedBase = EvadeAssetPairing.GetBaseStem(texStem);
+            List<int> resolvedIndices = EvadeAssetPairing.ResolveClipIndices(texStem, shuffledClips, expectedChaserTextures, i);
+
+            if (expectedBase == "08_hunter")
+            {
+                Assert(resolvedIndices.Count == 7,
+                    $"08_hunter must resolve to all 7 audio variants, got {resolvedIndices.Count}");
+                var resolvedNames = resolvedIndices.Select(idx => shuffledClips[idx]).ToHashSet(StringComparer.OrdinalIgnoreCase);
+                for (int v = 1; v <= 7; v++)
+                {
+                    Assert(resolvedNames.Contains($"08_hunter__0{v}"),
+                        $"08_hunter missing audio variant 08_hunter__0{v}");
+                }
+            }
+            else
+            {
+                Assert(resolvedIndices.Count == 1,
+                    $"single-audio nextbot {texStem} must resolve to exactly 1 clip, got {resolvedIndices.Count}");
+                int resolved = EvadeAssetPairing.ResolveClipIndex(texStem, shuffledClips, expectedChaserTextures, i);
+                Assert(resolved == resolvedIndices[0]
+                    && string.Equals(shuffledClips[resolved], expectedBase, StringComparison.OrdinalIgnoreCase),
+                    $"expected 1-to-1 stem/base-stem pairing {texStem} -> {expectedBase}, got index {resolved}");
+            }
+        }
+
+        // Verify no-immediate-repeat random audio variant picker across Hunter's 7 variants
+        var pickerRng = new Random(2026);
+        var seenHunterClips = new HashSet<int>();
+        int lastClip = -1;
+        for (int step = 0; step < 500; step++)
+        {
+            int nextClip = EvadeAssetPairing.PickNextAudioVariantIndex(7, lastClip, max => pickerRng.Next(max));
+            Assert(nextClip >= 0 && nextClip < 7, $"picked audio variant out of bounds: {nextClip}");
+            if (lastClip >= 0)
+            {
+                Assert(nextClip != lastClip, $"multi-variant audio must not repeat clip {lastClip} twice in a row");
+            }
+
+            seenHunterClips.Add(nextClip);
+            lastClip = nextClip;
+        }
+        Assert(seenHunterClips.Count == 7, $"all 7 Hunter audio variants must be reachable, saw {seenHunterClips.Count}");
+        Assert(EvadeAssetPairing.PickNextAudioVariantIndex(0, -1, _ => 0) == -1, "empty audio list must return -1");
+        Assert(EvadeAssetPairing.PickNextAudioVariantIndex(1, 0, _ => 0) == 0, "single-clip audio must return 0");
+        Assert(EvadeAssetPairing.PickNextAudioVariantIndex(7, 0, _ => 0) != 0,
+            "constant-zero RNG must still avoid repeating lastPlayedIndex");
+        Assert(EvadeAssetPairing.PickNextAudioVariantIndex(7, 3, _ => -5) != 3,
+            "negative RNG roll must wrap safely and avoid repeating lastPlayedIndex");
+
+        // Verify GroupNextbots treats all 3 Amogus variants as ONE nextbot (11 distinct nextbots total)
+        List<EvadeNextbotGroup> groups = EvadeAssetPairing.GroupNextbots(expectedChaserTextures);
+        Assert(groups.Count == 11, $"expected 11 distinct nextbot groups, got {groups.Count}");
+        EvadeNextbotGroup amogusGroup = groups.FirstOrDefault(g => g.BaseStem == "06_amogus");
+        Assert(amogusGroup != null && amogusGroup.TextureIndices.SequenceEqual(new[] { 5, 6, 7 }),
+            "06_amogus must group texture indices 5, 6, 7 under one nextbot");
+
+        // Verify SelectRoundTextureIndices picks ONE synced Amogus variant per round (even across >11 chasers in ExtraBots)
+        var seenAmogusVariantsAcrossRounds = new HashSet<byte>();
+        for (int seed = 0; seed < 30; seed++)
+        {
+            var rng = new Random(seed + 100);
+            List<byte> roundPicks = EvadeAssetPairing.SelectRoundTextureIndices(
+                expectedChaserTextures,
+                22,
+                max => rng.Next(max));
+            Assert(roundPicks.Count == 22, "expected 22 picks for ExtraBots stress check");
+
+            // First 11 picks must contain every distinct nextbot exactly once (no duplicate nextbots in normal rounds)
+            var first11BaseStems = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            for (int k = 0; k < 11; k++)
+            {
+                first11BaseStems.Add(EvadeAssetPairing.GetBaseStem(expectedChaserTextures[roundPicks[k]]));
+            }
+            Assert(first11BaseStems.Count == 11, $"first 11 round picks should cover all 11 distinct nextbots, got {first11BaseStems.Count}");
+
+            // Every Amogus spawn in this round must use the exact same chosen variant index
+            byte[] amogusInRound = roundPicks.Where(idx => idx == 5 || idx == 6 || idx == 7).Distinct().ToArray();
+            Assert(amogusInRound.Length == 1,
+                $"expected exactly 1 Amogus variant per round, got {amogusInRound.Length}");
+            seenAmogusVariantsAcrossRounds.Add(amogusInRound[0]);
+        }
+        Assert(seenAmogusVariantsAcrossRounds.SetEquals(new byte[] { 5, 6, 7 }),
+            "all 3 Amogus variants (06_amogus__01/02/03) must be selectable across rounds");
+
+        // Normal rounds (4..6 chasers) must always return zero duplicate nextbot base stems
+        for (int desired = EvadeChaserBrain.MinNormalChaserCount; desired <= EvadeChaserBrain.MaxNormalChaserCount; desired++)
+        {
+            var rng = new Random(desired * 37);
+            List<byte> picks = EvadeAssetPairing.SelectRoundTextureIndices(expectedChaserTextures, desired, max => rng.Next(max));
+            Assert(picks.Count == desired, $"expected {desired} picks, got {picks.Count}");
+            var uniqueStems = new HashSet<string>(
+                picks.Select(idx => EvadeAssetPairing.GetBaseStem(expectedChaserTextures[idx])),
+                StringComparer.OrdinalIgnoreCase);
+            Assert(uniqueStems.Count == desired,
+                $"normal round with {desired} chasers must have zero duplicate nextbot variants");
+        }
+
+        // Extra dropped-in image without a matching stem picks an unclaimed clip first instead of stealing a paired clip (including __NN audio variants)
+        var extendedTextures = expectedChaserTextures.Concat(new[] { "12_custom_bot" }).ToArray();
+        var extendedClips = expectedAudioStems.Concat(new[] { "bonus_unpaired_loop" }).ToArray();
+        int customClipIdx = EvadeAssetPairing.ResolveClipIndex("12_custom_bot", extendedClips, extendedTextures, 13);
+        Assert(customClipIdx == extendedClips.Length - 1 && extendedClips[customClipIdx] == "bonus_unpaired_loop",
+            $"extra unpaired image should prefer unclaimed audio clip over paired/variant clips, got index {customClipIdx}");
+
+        // Verify short-clip looping policy & billboard aspect ratio sizing
+        Assert(EvadeAssetPairing.ShouldUseNativeLoop(8.04f), "01_whistle (8.04s) should use native seamless loop");
+        Assert(EvadeAssetPairing.ShouldUseNativeLoop(18.75f), "02_saul (18.75s) should use native seamless loop");
+        Assert(!EvadeAssetPairing.ShouldUseNativeLoop(1.358f), "03_yippee (1.36s) should use short-clip repeat breath");
+        Assert(EvadeAssetPairing.ShouldUseNativeLoop(1.968f), "04_heheheha (1.97s with 0.5s tail) should use native loop");
+        Assert(EvadeAssetPairing.ShouldUseNativeLoop(2.040f), "05_mrbeast (2.04s) should use native loop");
+        Assert(EvadeAssetPairing.ShouldUseNativeLoop(2.273f), "06_amogus (2.27s) should use native loop");
+        Assert(EvadeAssetPairing.ShouldUseNativeLoop(20.297f), "07_johncena (20.30s) should use native loop");
+        Assert(!EvadeAssetPairing.ShouldUseNativeLoop(1.045f), "09_hagrid (1.05s) should use short-clip repeat breath");
+        Assert(EvadeAssetPairing.ShouldUseNativeLoop(2.691f), "10_verity (2.69s) should use native seamless loop");
+        Assert(EvadeAssetPairing.ShouldUseNativeLoop(10.475f), "11_jynxi (10.48s) should use native seamless loop");
+
+        EvadeAssetPairing.ComputeBillboardScale(264, 377, 4.5f, out float saulW, out float saulH);
+        Assert(saulH > saulW && saulH >= 4.4f && saulH <= EvadeAssetPairing.MaxBillboardHeight,
+            $"portrait texture (02_saul) should keep taller aspect ratio at 4.5m scale within ceiling clamp: {saulW}x{saulH}");
+        EvadeAssetPairing.ComputeBillboardScale(320, 240, 4.5f, out float yipW, out float yipH);
+        Assert(yipW > yipH && yipH >= 3.8f, $"landscape texture (03_yippee) should keep wider aspect ratio at 4.5m scale: {yipW}x{yipH}");
+
+        string evadeModeSrc = File.ReadAllText(Path.Combine(repoRoot.FullName, "Assets", "Scripts", "Evade", "EvadeMode.cs"));
+        Assert(evadeModeSrc.Contains("EvadeAssetLibrary.SelectRoundVariantIndices("),
+            "EvadeMode.SpawnRoundChasers must use SelectRoundVariantIndices for synced per-round multi-variant selection");
+
+        // Ensure Evade scripts always treat ServerPlayer.list values as IPlayerServer (matching ServerPlayer.cs)
+        string chaserServerSrc = File.ReadAllText(Path.Combine(repoRoot.FullName, "Assets", "Scripts", "Evade", "EvadeChaserServer.cs"));
+        foreach (string src in new[] { evadeModeSrc, chaserServerSrc })
+        {
+            Assert(!src.Contains("KeyValuePair<ushort, ServerPlayer>")
+                && !src.Contains("out ServerPlayer ")
+                && !src.Contains("foreach (ServerPlayer ")
+                && !src.Contains("IEnumerable<ServerPlayer>"),
+                "ServerPlayer.list holds IPlayerServer values; do not type-bind entries directly to ServerPlayer");
+        }
+
+        Assert(File.Exists(Path.Combine(audioDir, "README.txt")),
+            "missing Assets/Resources/Evade/Audio/README.txt");
+    }
+
+    public static void RunCheckpoint3(DirectoryInfo repoRoot)
+    {
+        // 1. Countdown and 3-minute survival duration constants
+        Assert(Math.Abs(EvadeRoundLogic.DefaultCountdownSeconds - 5f) < 0.001f, "countdown should be 5s");
+        Assert(Math.Abs(EvadeRoundLogic.DefaultSurvivalDurationSeconds - 180f) < 0.001f, "round duration should be 180s (3 min)");
+
+        // 2. Full survival timer completion
+        var survivalRound = new EvadeRoundLogic();
+        survivalRound.BeginRound(1, EvadeRoundLogic.DefaultSurvivalDurationSeconds, new ushort[] { 1, 2 });
+        Assert(!survivalRound.Tick(90f), "round must still be running at 90s");
+        Assert(Math.Abs(survivalRound.RemainingSeconds - 90f) < 0.01f, "remaining time mismatch at 90s");
+        Assert(survivalRound.Tick(90f), "round must end at 180s");
+        Assert(survivalRound.Ended && survivalRound.EndedBySurvivalTimer && !survivalRound.EndedEarlyAllOut,
+            "round should record survival timer completion");
+
+        // 3. Early end when everyone is out (downed or eliminated)
+        var wipeRound = new EvadeRoundLogic();
+        wipeRound.BeginRound(2, EvadeRoundLogic.DefaultSurvivalDurationSeconds, new ushort[] { 1, 2 });
+        Assert(!wipeRound.Tick(10f), "round continues while players stand");
+        wipeRound.SetPlayerStatus(1, EvadeSurvivalStatus.Downed, 1);
+        Assert(!wipeRound.Tick(5f), "round continues while player 2 is still standing");
+        wipeRound.SetPlayerStatus(2, EvadeSurvivalStatus.Eliminated, 3);
+        // Settle delay before stopping
+        Assert(!wipeRound.Tick(1.0f), "round waits brief settle delay after last standing player goes out");
+        Assert(wipeRound.Tick(0.6f), "round must end early once everyone is out past settle delay");
+        Assert(wipeRound.Ended && wipeRound.EndedEarlyAllOut && !wipeRound.EndedBySurvivalTimer,
+            "round should record early all-out end");
+
+        // 4. Reviving before settle delay resets all-out timer and keeps round going
+        var clutchRound = new EvadeRoundLogic();
+        clutchRound.BeginRound(3, 180f, new ushort[] { 10 });
+        clutchRound.Tick(5f);
+        clutchRound.SetPlayerStatus(10, EvadeSurvivalStatus.Downed, 1);
+        Assert(!clutchRound.Tick(1.0f), "should not end before settle delay");
+        clutchRound.SetPlayerStatus(10, EvadeSurvivalStatus.Standing, 1);
+        Assert(!clutchRound.Tick(2.0f), "revived player must cancel early wipe");
+
+        // 5. Empty lobby does not false-trigger early end
+        var emptyRound = new EvadeRoundLogic();
+        emptyRound.BeginRound(1, 180f, Array.Empty<ushort>());
+        Assert(!emptyRound.Tick(5f), "empty round with no participants must not falsely end early");
+
+        // 6. Winner ranking prefers standing > downed > eliminated, then survival time, then fewer downs
+        var rankRound = new EvadeRoundLogic();
+        rankRound.BeginRound(1, 180f, new ushort[] { 1, 2, 3, 4 });
+        rankRound.Tick(20f);
+        rankRound.SetPlayerStatus(4, EvadeSurvivalStatus.Eliminated, 3);
+        rankRound.Tick(40f);
+        rankRound.SetPlayerStatus(3, EvadeSurvivalStatus.Downed, 2);
+        rankRound.SetPlayerStatus(2, EvadeSurvivalStatus.Standing, 1);
+        rankRound.SetPlayerStatus(1, EvadeSurvivalStatus.Standing, 0);
+        rankRound.Tick(10f);
+
+        List<ushort> ranked = rankRound.RankPlayerIds(new ushort[] { 4, 3, 2, 1 });
+        Assert(ranked.SequenceEqual(new ushort[] { 1, 2, 3, 4 }),
+            $"unexpected survival ranking: {string.Join(",", ranked)}");
+
+        // 7. HUD alive status formatting
+        Assert(EvadeRoundLogic.FormatAliveStatus(3, 0, 4) == "ALIVE: 3/4", "unexpected alive status format");
+        Assert(EvadeRoundLogic.FormatAliveStatus(2, 1, 4) == "ALIVE: 2/4  |  DOWNED: 1", "unexpected downed status format");
+    }
+
+    public static void RunCheckpoint4(DirectoryInfo repoRoot)
+    {
+        var sys = new EvadeDownedSystem();
+        sys.EnsurePlayer(1);
+        sys.EnsurePlayer(2);
+        sys.EnsurePlayer(3);
+
+        var closePositions = new[]
+        {
+            new EvadePlayerPosition(1, 0f, 0f, 0f),
+            new EvadePlayerPosition(2, 1.5f, 0f, 0f),
+            new EvadePlayerPosition(3, 12f, 0f, 0f),
+        };
+
+        // 1. Contact downs instead of kills (1st down -> Downed, DownCount == 1)
+        EvadeDownOutcome d1 = sys.TryDownPlayer(1, out EvadePlayerDownState p1);
+        Assert(d1 == EvadeDownOutcome.Downed && p1.IsDowned && p1.DownCount == 1,
+            "1st contact must down player instead of killing");
+        Assert(EvadeDownedSystem.CrawlSpeedFactor > 0.1f && EvadeDownedSystem.CrawlSpeedFactor < 0.4f,
+            "crawl speed factor must be slow crawl");
+
+        // Downed player cannot be downed again while already downed
+        Assert(sys.TryDownPlayer(1, out _) == EvadeDownOutcome.Ignored,
+            "already downed player must ignore additional chaser contact");
+
+        // 2. Q carry picks up nearby downed teammate; Q again sets them down
+        Assert(sys.TryToggleCarry(2, closePositions, out ushort carriedId, out bool carrying)
+            && carriedId == 1 && carrying, "Q must pick up nearby downed teammate");
+        Assert(sys.TryGetState(2, out EvadePlayerDownState p2) && p2.CarryingPlayerId == 1 && p1.CarriedByPlayerId == 2,
+            "carry links must be symmetric");
+
+        // Player 3 too far away cannot pick up already-carried player
+        Assert(!sys.TryToggleCarry(3, closePositions, out _, out _),
+            "far/already-carried target must not be picked up");
+
+        // Q again sets down
+        Assert(sys.TryToggleCarry(2, closePositions, out ushort droppedId, out bool stillCarrying)
+            && droppedId == 1 && !stillCarrying, "Q again must set down carried teammate");
+        Assert(p2.CarryingPlayerId == 0 && p1.CarriedByPlayerId == 0 && p1.IsDowned,
+            "set down must clear carry links while keeping player downed");
+
+        // 3. Hold E revive progresses over 3 seconds and cancels if released early
+        Assert(sys.SetReviveHold(2, true, closePositions), "holding E near downed teammate must start revive");
+        var revived = new List<ushort>();
+        var changed = new List<ushort>();
+        sys.Tick(1.5f, closePositions, revived, changed);
+        Assert(revived.Count == 0 && p1.ReviveProgress >= 0.49f && p1.ReviveProgress <= 0.51f,
+            $"halfway revive progress expected ~0.5, got {p1.ReviveProgress}");
+
+        // Releasing E cancels revive and resets progress
+        Assert(sys.SetReviveHold(2, false, closePositions), "releasing E must cancel revive");
+        Assert(p1.ReviveProgress == 0f && p1.IsDowned, "canceling revive must reset progress");
+
+        // Hold E for full duration completes revive and grants post-revive grace
+        Assert(sys.SetReviveHold(2, true, closePositions), "restarting revive must succeed");
+        sys.Tick(3.1f, closePositions, revived, changed);
+        Assert(revived.Count == 1 && revived[0] == 1 && p1.IsStanding && p1.PostReviveGraceRemaining > 0f,
+            "holding E for full duration must revive player with brief grace window");
+        Assert(sys.TryDownPlayer(1, out _) == EvadeDownOutcome.Ignored,
+            "post-revive grace must prevent instant re-down");
+
+        // 4. Advance past grace -> 2nd down -> carry -> carrier gets downed (auto-drops!) -> revive -> 3rd down eliminates
+        sys.Tick(2.5f, closePositions, revived, changed);
+        EvadeDownOutcome d2 = sys.TryDownPlayer(1, out _);
+        Assert(d2 == EvadeDownOutcome.Downed && p1.DownCount == 2, "2nd down must still allow crawl/revive");
+
+        Assert(sys.TryToggleCarry(2, closePositions, out _, out bool nowCarrying2) && nowCarrying2, "carry before drop test");
+        Assert(sys.TryDownPlayer(2, out _) == EvadeDownOutcome.Downed, "carrier can be downed");
+        Assert(p2.CarryingPlayerId == 0 && p1.CarriedByPlayerId == 0, "downing carrier must automatically set carried player down");
+
+        // Player 3 moves closest to player 1 and revives player 1
+        var p3Close = new[]
+        {
+            new EvadePlayerPosition(1, 0f, 0f, 0f),
+            new EvadePlayerPosition(2, 2.5f, 0f, 0f),
+            new EvadePlayerPosition(3, -0.5f, 0f, 0f),
+        };
+        revived.Clear();
+        Assert(sys.SetReviveHold(3, true, p3Close), "player 3 should start reviving player 1");
+        sys.Tick(3.1f, p3Close, revived, changed);
+        Assert(revived.Contains(1) && p1.IsStanding, "player 1 should be standing after 2nd revive");
+
+        // Expire grace and take 3rd down -> ELIMINATED for the round!
+        sys.Tick(2.5f, p3Close, revived, changed);
+        EvadeDownOutcome d3 = sys.TryDownPlayer(1, out _);
+        Assert(d3 == EvadeDownOutcome.Eliminated && p1.IsEliminated && p1.DownCount == 3 && sys.IsEliminated(1),
+            "3rd down must eliminate player for the round");
+    }
+
+    public static void RunCheckpoint5(DirectoryInfo repoRoot)
+    {
+        // 1. Special rounds trigger every 3rd round (3, 6, 9, ...) and NOT on non-multiples
+        for (int round = 1; round <= 12; round++)
+        {
+            bool expectedSpecial = (round % 3) == 0;
+            Assert(EvadeSpecialRounds.IsSpecialRound(round) == expectedSpecial,
+                $"round {round} special check mismatch");
+            EvadeSpecialRoundType picked = EvadeSpecialRounds.PickSpecialRound(round, round, EvadeSpecialRoundType.None);
+            Assert((picked != EvadeSpecialRoundType.None) == expectedSpecial,
+                $"round {round} PickSpecialRound mismatch: got {picked}");
+        }
+
+        // 2. All 5 required special rounds exist and avoid immediate back-to-back repeats
+        Assert(EvadeSpecialRounds.AllModifiers.Length == 5, "expected all 5 special rounds");
+        foreach (EvadeSpecialRoundType modifier in EvadeSpecialRounds.AllModifiers)
+        {
+            EvadeSpecialRoundType next = EvadeSpecialRounds.PickSpecialRound(3, Array.IndexOf(EvadeSpecialRounds.AllModifiers, modifier), modifier);
+            Assert(next != modifier && next != EvadeSpecialRoundType.None,
+                $"back-to-back repeat prevention failed for {modifier}");
+        }
+
+        // 3. Verify each modifier's exact gameplay config
+        EvadeSpecialRoundConfig extra = EvadeSpecialRounds.GetConfig(EvadeSpecialRoundType.ExtraBots);
+        Assert(extra.ExtraChaserCount >= 2 && !string.IsNullOrEmpty(extra.BannerText), "ExtraBots must add extra bots");
+
+        EvadeSpecialRoundConfig faster = EvadeSpecialRounds.GetConfig(EvadeSpecialRoundType.FasterBots);
+        Assert(faster.ChaserSpeedMultiplier > 1.1f && EvadeChaserBrain.BaseChaseSpeed * faster.ChaserSpeedMultiplier > EvadeChaserBrain.PlayerSprintReferenceSpeed,
+            "FasterBots must make chasers faster than normal chase/sprint");
+
+        EvadeSpecialRoundConfig dark = EvadeSpecialRounds.GetConfig(EvadeSpecialRoundType.Darkness);
+        Assert(dark.EnableDarkness, "Darkness must enable darkness effect");
+
+        EvadeSpecialRoundConfig moon = EvadeSpecialRounds.GetConfig(EvadeSpecialRoundType.MoonJump);
+        Assert(moon.GravityScale < 0.7f && moon.JumpMultiplier > 1.25f, "MoonJump must lower gravity and boost jump");
+
+        EvadeSpecialRoundConfig invis = EvadeSpecialRounds.GetConfig(EvadeSpecialRoundType.InvisibleBots);
+        Assert(invis.ChaserVisibilityAlpha <= 0.01f, "InvisibleBots must make chasers invisible");
+    }
+
+    public static void RunCheckpoint6(DirectoryInfo repoRoot)
+    {
+        // 1. Knockback shove cooldown enforcement
+        var kb = new EvadeKnockbackSystem();
+        Assert(kb.TryConsumeCooldown(1, 10.0, out _), "initial shove must succeed");
+        Assert(!kb.TryConsumeCooldown(1, 12.0, out float rem) && rem > 2.0f, "shove during cooldown must be rejected");
+        Assert(kb.TryConsumeCooldown(1, 10.0 + EvadeKnockbackSystem.ShoveCooldownSeconds + 0.01, out _),
+            "shove after cooldown must succeed");
+
+        // 2. Hit detection: hits chaser in front & point-blank behind, ignores chaser far away or behind beyond close radius
+        var chasers = new[]
+        {
+            new EvadeShoveTarget(1, 0f, 0f, 4.0f),    // directly in front, within ShoveRange -> HIT
+            new EvadeShoveTarget(2, 0f, 0f, 12.0f),   // too far -> MISS
+            new EvadeShoveTarget(3, 0f, 0f, -4.5f),   // behind beyond close range -> MISS
+            new EvadeShoveTarget(4, 0f, 0f, -1.8f),   // point-blank behind -> HIT (close omnidirectional save)
+            new EvadeShoveTarget(5, 0f, 8.0f, 2.0f),  // too high vertically -> MISS
+        };
+        List<EvadeShoveHit> hits = EvadeKnockbackSystem.EvaluateShoveHits(0f, 0f, 0f, 0f, 1f, chasers);
+        Assert(hits.Count == 2, $"expected 2 shove hits, got {hits.Count}");
+        Assert(hits.Any(h => h.ChaserId == 1 && h.DirZ > 0.9f), "front chaser must be shoved away along +Z");
+        Assert(hits.Any(h => h.ChaserId == 4), "point-blank chaser must be hit by close-range shove");
+
+        // 3. Guns off & grapple kept hooks verified in source
+        string serverPlayerSrc = File.ReadAllText(Path.Combine(repoRoot.FullName, "Assets", "Scripts", "Multiplayer", "Entity", "Server", "ServerPlayer.cs"));
+        Assert(serverPlayerSrc.Contains("case GameMode.Evade:\n                            Weapons[0] = -1;")
+            || serverPlayerSrc.Contains("case GameMode.Evade:\r\n                            Weapons[0] = -1;"),
+            "ServerPlayer.ProcessWeapon must clear all weapons to -1 for Evade");
+
+        string grapplingSrc = File.ReadAllText(Path.Combine(repoRoot.FullName, "Assets", "Scripts", "Grappling.cs"));
+        Assert(grapplingSrc.Contains("IsLocalPlayerDownedOrCarried"),
+            "Grappling.cs must keep grapple active while standing in Evade and only block while downed");
+    }
+
+    public static void RunDisconnectAndEdgeCaseTests()
+    {
+        var positions = new[]
+        {
+            new EvadePlayerPosition(1, 0f, 0f, 0f),
+            new EvadePlayerPosition(2, 1.0f, 0f, 0f),
+            new EvadePlayerPosition(3, 1.4f, 0f, 0f),
+            new EvadePlayerPosition(4, 1.8f, 0f, 0f),
+        };
+        var affected = new List<ushort>();
+        var revived = new List<ushort>();
+        var changed = new List<ushort>();
+
+        // 1. Carrier disconnects mid-carry -> carried player is released and reported in affectedPlayers
+        var sys = new EvadeDownedSystem();
+        sys.EnsurePlayer(1);
+        sys.EnsurePlayer(2);
+        sys.EnsurePlayer(3);
+        Assert(sys.TryDownPlayer(1, out EvadePlayerDownState p1) == EvadeDownOutcome.Downed, "setup down failed");
+        Assert(sys.TryToggleCarry(2, positions, out ushort cId, out bool carrying) && cId == 1 && carrying, "carry start failed");
+        Assert(sys.IsBeingCarried(1), "IsBeingCarried must be true while carried");
+
+        affected.Clear();
+        sys.HandleDisconnect(2, affected);
+        Assert(!sys.IsBeingCarried(1) && p1.CarriedByPlayerId == 0 && p1.IsDowned, "disconnecting carrier must drop carried player cleanly");
+        Assert(affected.Contains(1), "dropped player must be reported in affectedPlayers for network broadcast");
+
+        // Another teammate can now carry or revive the dropped player
+        Assert(sys.TryToggleCarry(3, positions, out ushort cId2, out bool carrying2) && cId2 == 1 && carrying2,
+            "another teammate must be able to pick up dropped player after carrier disconnects");
+
+        // 2. Carried player disconnects mid-carry -> carrier is freed and reported in affectedPlayers
+        affected.Clear();
+        sys.HandleDisconnect(1, affected);
+        Assert(sys.TryGetState(3, out EvadePlayerDownState p3) && p3.CarryingPlayerId == 0,
+            "disconnecting carried player must clear carrier's CarryingPlayerId");
+        Assert(affected.Contains(3), "freed carrier must be reported in affectedPlayers");
+
+        // 3. Releasing E returns affectedTargetId so server resets client progress bar
+        sys.EnsurePlayer(10);
+        sys.EnsurePlayer(11);
+        sys.EnsurePlayer(12);
+        var revPositions = new[]
+        {
+            new EvadePlayerPosition(10, 0f, 0f, 0f),
+            new EvadePlayerPosition(11, 1.0f, 0f, 0f),
+            new EvadePlayerPosition(12, 1.2f, 0f, 0f),
+        };
+        Assert(sys.TryDownPlayer(10, out EvadePlayerDownState p10) == EvadeDownOutcome.Downed, "p10 down failed");
+        Assert(sys.SetReviveHold(11, true, revPositions, out ushort startedTarget) && startedTarget == 10, "revive start failed");
+        sys.Tick(1.2f, revPositions, revived, changed);
+        Assert(p10.ReviveProgress > 0.35f, "revive progress did not advance");
+        Assert(sys.SetReviveHold(11, false, revPositions, out ushort canceledTarget) && canceledTarget == 10,
+            "releasing E must return canceled target ID for broadcast");
+        Assert(p10.ReviveProgress == 0f, "revive progress must reset on release");
+
+        // 4. Chaser downing an active reviver cancels revive and reports target in affectedPlayers
+        Assert(sys.SetReviveHold(11, true, revPositions, out _), "revive restart failed");
+        sys.Tick(1.0f, revPositions, revived, changed);
+        affected.Clear();
+        Assert(sys.TryDownPlayer(11, out _, affected) == EvadeDownOutcome.Downed, "downing reviver failed");
+        Assert(p10.ReviveProgress == 0f && affected.Contains(10),
+            "downing reviver must reset target revive progress and report target in affectedPlayers");
+
+        // 5. Picking up a downed player being revived by a 3rd player cancels that revive and reports the 3rd player
+        sys.EnsurePlayer(13);
+        var fourPos = new[]
+        {
+            new EvadePlayerPosition(10, 0f, 0f, 0f),
+            new EvadePlayerPosition(12, 1.0f, 0f, 0f),
+            new EvadePlayerPosition(13, 1.1f, 0f, 0f),
+        };
+        Assert(sys.SetReviveHold(12, true, fourPos, out _), "p12 revive start failed");
+        sys.Tick(1.0f, fourPos, revived, changed);
+        affected.Clear();
+        Assert(sys.TryToggleCarry(13, fourPos, out ushort pickedUp, out bool nowCarrying, affected) && pickedUp == 10 && nowCarrying,
+            "p13 carry should pick up p10");
+        Assert(p10.ReviveProgress == 0f && affected.Contains(12)
+            && sys.TryGetState(12, out EvadePlayerDownState p12) && p12.RevivingTargetId == 0,
+            "picking up a player being revived must cancel the reviver and report them in affectedPlayers");
+
+        // 6. Void death (ForceEliminate) and entering spectator (SetSpectating) mid-carry release carried partner
+        affected.Clear();
+        sys.ForceEliminate(13, affected);
+        Assert(p10.CarriedByPlayerId == 0 && affected.Contains(10) && sys.IsEliminated(13),
+            "ForceEliminate on carrier must release carried player");
+
+        Assert(sys.TryToggleCarry(12, fourPos, out ushort pickedUp2, out bool nowCarrying2) && pickedUp2 == 10 && nowCarrying2,
+            "p12 carry failed");
+        affected.Clear();
+        EvadePlayerDownState specState = sys.SetSpectating(12, affected);
+        Assert(specState.Status == EvadeSurvivalStatus.Spectating && p10.CarriedByPlayerId == 0 && affected.Contains(10),
+            "SetSpectating on carrier must release carried player and set Spectating status");
+
+        // 7. Spectators do not count as active participants or trigger false early all-out wipes
+        var specRound = new EvadeRoundLogic();
+        specRound.BeginRound(1, 180f, new ushort[] { 1, 2 });
+        specRound.SetPlayerStatus(1, EvadeSurvivalStatus.Spectating, 0);
+        specRound.SetPlayerStatus(2, EvadeSurvivalStatus.Spectating, 0);
+        Assert(specRound.ActiveParticipantCount() == 0, "spectators must not count toward ActiveParticipantCount");
+        Assert(!specRound.Tick(5f), "all-spectating lobby must not falsely end early as AllOut");
+
+        // 8. NaN / Infinity / negative inputs cannot corrupt state machines
+        Assert(!specRound.Tick(float.NaN) && !specRound.Tick(float.PositiveInfinity) && !specRound.Tick(-10f),
+            "EvadeRoundLogic.Tick must ignore non-finite and negative deltaTime");
+        var brain = new EvadeChaserBrain();
+        brain.TriggerStagger(float.NaN);
+        Assert(brain.State == EvadeChaserState.Wander, "NaN stagger must be ignored");
+        brain.Update(float.NaN, new[] { new EvadeChaserCandidate(1, float.NaN, true, true) }, false, out _);
+        Assert(brain.State == EvadeChaserState.Wander && !brain.HasTarget, "NaN candidate distance must not trigger Chase");
+        Assert(brain.GetMoveSpeed(float.NaN) > 0f, "NaN speed multiplier must fall back to 1f");
+        List<EvadeShoveHit> badHits = EvadeKnockbackSystem.EvaluateShoveHits(
+            float.NaN, 0f, 0f, 0f, 1f, new[] { new EvadeShoveTarget(1, 0f, 0f, 2f) });
+        Assert(badHits.Count == 0, "NaN actor origin must return 0 shove hits");
+        List<EvadeShoveHit> badTargetHits = EvadeKnockbackSystem.EvaluateShoveHits(
+            0f, 0f, 0f, float.NaN, float.NaN,
+            new[] { new EvadeShoveTarget(1, float.PositiveInfinity, 0f, 2f), new EvadeShoveTarget(2, 0f, 0f, 1.5f) });
+        Assert(badTargetHits.Count == 1 && badTargetHits[0].ChaserId == 2,
+            "non-finite target skipped while valid close target still hit safely");
+
+        // 7. World-space 3D audio rolloff curve (loud Roblox Evade blast: 1.0 out to 14m, audible out to 75m)
+        Assert(Math.Abs(EvadeProximityMath.DefaultChaserAudioMinDistance - 14f) < 0.001f
+            && Math.Abs(EvadeProximityMath.DefaultChaserAudioMaxDistance - 75f) < 0.001f,
+            "chaser audio min/max distance must be 14m..75m");
+        EvadeProximityMath.AudioRolloffPoint[] rolloff = EvadeProximityMath.BuildChaserAudioRolloffPoints(14f, 75f);
+        Assert(rolloff.Length >= 5, "rolloff curve must have at least 5 control points");
+        Assert(Math.Abs(rolloff[0].DistanceMeters - 0f) < 0.001f && Math.Abs(rolloff[0].Volume - 1f) < 0.001f,
+            "rolloff must start at (0m, 1.0)");
+        Assert(Math.Abs(rolloff[1].DistanceMeters - 14f) < 0.001f && Math.Abs(rolloff[1].Volume - 1f) < 0.001f,
+            "rolloff must stay at full 1.0 volume out to 14m");
+        Assert(Math.Abs(rolloff[rolloff.Length - 1].DistanceMeters - 75f) < 0.001f
+            && Math.Abs(rolloff[rolloff.Length - 1].Volume - 0f) < 0.001f,
+            "rolloff must reach 0 volume at maxDistance (75m), not 1.0m");
+        for (int i = 1; i < rolloff.Length; i++)
+        {
+            Assert(rolloff[i].DistanceMeters > rolloff[i - 1].DistanceMeters,
+                "rolloff distances must strictly increase in world meters");
+            Assert(rolloff[i].Volume <= rolloff[i - 1].Volume,
+                "rolloff volume must monotonically decrease with distance");
+        }
+
+        Assert(rolloff.Any(p => p.DistanceMeters >= 23f && p.Volume >= 0.70f),
+            "chaser audio must still be loud (>=0.70) around 24m");
+        Assert(rolloff.Any(p => p.DistanceMeters >= 39f && p.Volume >= 0.35f),
+            "chaser audio must remain audible (>=0.35) around 40m");
+        EvadeProximityMath.AudioRolloffPoint[] safeRolloff = EvadeProximityMath.BuildChaserAudioRolloffPoints(float.NaN, -5f);
+        Assert(safeRolloff[safeRolloff.Length - 1].DistanceMeters >= 70f,
+            "invalid rolloff min/max must fall back to safe world-meter defaults");
+
+        // 8. Round winner selection: All-Out wipe must produce ZERO human winners (Nextbots win)
+        EvadeRoundLogic soloLoss = new EvadeRoundLogic();
+        soloLoss.BeginRound(1, 180f, new ushort[] { 1 });
+        soloLoss.Tick(EvadeRoundLogic.StartGraceSeconds + 0.1f);
+        soloLoss.SetPlayerStatus(1, EvadeSurvivalStatus.Downed, 1);
+        Assert(soloLoss.Tick(EvadeRoundLogic.AllOutEndDelaySeconds + 0.1f), "solo downed should end round");
+        Assert(soloLoss.EndedEarlyAllOut, "solo downed should set EndedEarlyAllOut");
+        Assert(soloLoss.DetermineWinners(new ushort[] { 1 }).Count == 0,
+            "solo All-Out wipe must return 0 winners so player does NOT get 'You Won'");
+
+        EvadeRoundLogic teamLoss = new EvadeRoundLogic();
+        teamLoss.BeginRound(2, 180f, new ushort[] { 1, 2, 3 });
+        teamLoss.Tick(EvadeRoundLogic.StartGraceSeconds + 0.1f);
+        teamLoss.SetPlayerStatus(1, EvadeSurvivalStatus.Eliminated, 3);
+        teamLoss.SetPlayerStatus(2, EvadeSurvivalStatus.Downed, 2);
+        teamLoss.SetPlayerStatus(3, EvadeSurvivalStatus.Downed, 1);
+        Assert(teamLoss.Tick(EvadeRoundLogic.AllOutEndDelaySeconds + 0.1f), "full team down should end round");
+        Assert(teamLoss.DetermineWinners(new ushort[] { 1, 2, 3 }).Count == 0,
+            "multiplayer All-Out wipe must return 0 winners");
+
+        EvadeRoundLogic survivalWin = new EvadeRoundLogic();
+        survivalWin.BeginRound(3, 10f, new ushort[] { 1, 2, 3 });
+        survivalWin.SetPlayerStatus(1, EvadeSurvivalStatus.Eliminated, 3);
+        survivalWin.SetPlayerStatus(2, EvadeSurvivalStatus.Standing, 1);
+        survivalWin.SetPlayerStatus(3, EvadeSurvivalStatus.Standing, 0);
+        Assert(survivalWin.Tick(10.5f), "timer expiry should end round");
+        Assert(!survivalWin.EndedEarlyAllOut, "timer survival must not set EndedEarlyAllOut");
+        List<ushort> winners = survivalWin.DetermineWinners(new ushort[] { 1, 2, 3 });
+        Assert(winners.Count == 2 && winners[0] == 3 && winners[1] == 2,
+            "timer survival must award win only to surviving players ordered by fewest downs");
+
+        // 9. Small player-sized pill contact bounds (1.05m horizontal radius, [-1.2, +2.6] vertical window)
+        // Standing player on same floor: chaser floor pivot y=0, player capsule center y=1.50
+        Assert(EvadeChaserBrain.IsWithinContactBounds(0f, 0f, 0f, 0.95f, 1.50f, 0f),
+            "standing player directly against bot core (r=0.95m, dy=+1.50m) must be caught");
+        Assert(EvadeChaserBrain.IsWithinContactBounds(0f, 0f, 0f, 0.85f, 1.05f, 0f),
+            "crouching player directly against bot core (r=0.85m, dy=+1.05m) must be caught");
+        Assert(EvadeChaserBrain.IsWithinContactBounds(0f, 0f, 0f, 0.8f, -1.1f, 0f),
+            "player slightly lower on stairs/ramp (dy=-1.1m) must be caught");
+        Assert(!EvadeChaserBrain.IsWithinContactBounds(0f, 0f, 0f, 1.5f, 1.50f, 0f),
+            "player near outer edge of 4.5m billboard (r=1.5m > 1.05m) must NOT be caught");
+        Assert(!EvadeChaserBrain.IsWithinContactBounds(0f, 0f, 0f, 0.4f, 3.0f, 0f),
+            "player jumping over bot's head (dy=+3.0m > +2.6m) must reliably NOT be caught");
+        Assert(!EvadeChaserBrain.IsWithinContactBounds(0f, 0f, 0f, 0.4f, -1.4f, 0f),
+            "player below vertical window (dy=-1.4m < -1.2m) must NOT be caught");
+        Assert(!EvadeChaserBrain.IsWithinContactBounds(float.NaN, 0f, 0f, 0f, 0f, 0f),
+            "NaN contact coordinates must safely return false");
+
+        // 10. Unlimited-height wall climbing at 0.75x chase speed + ceiling/mall roof protection
+        Assert(!EvadeChaserBrain.ShouldStartClimbOrJump(
+            isChasing: false, isAlreadyClimbing: false, climbCooldownRemaining: 0f,
+            heightDeltaY: 3.5f, horizontalDistance: 4f, navPathBlockedOrPartial: true,
+            isStuckWhileChasing: true, obstacleAhead: true),
+            "wandering chaser must not trigger chase climb");
+        Assert(!EvadeChaserBrain.ShouldStartClimbOrJump(
+            isChasing: true, isAlreadyClimbing: false, climbCooldownRemaining: 0.2f,
+            heightDeltaY: 3.5f, horizontalDistance: 4f, navPathBlockedOrPartial: true,
+            isStuckWhileChasing: true, obstacleAhead: true),
+            "chaser on climb cooldown must wait before climbing again");
+        Assert(!EvadeChaserBrain.ShouldStartClimbOrJump(
+            isChasing: true, isAlreadyClimbing: false, climbCooldownRemaining: 0f,
+            heightDeltaY: 8.0f, horizontalDistance: 5f, navPathBlockedOrPartial: true,
+            isStuckWhileChasing: true, obstacleAhead: true, targetIsAirborne: false, ceilingBlocked: true),
+            "ceiling/roof overhead must prevent starting a climb");
+        Assert(!EvadeChaserBrain.ShouldStartClimbOrJump(
+            isChasing: true, isAlreadyClimbing: false, climbCooldownRemaining: 0f,
+            heightDeltaY: 0.4f, horizontalDistance: 8f, navPathBlockedOrPartial: false,
+            isStuckWhileChasing: false, obstacleAhead: false),
+            "flat open-ground chase must stay on normal NavMesh");
+        Assert(EvadeChaserBrain.ShouldStartClimbOrJump(
+            isChasing: true, isAlreadyClimbing: false, climbCooldownRemaining: 0f,
+            heightDeltaY: 2.8f, horizontalDistance: 12f, navPathBlockedOrPartial: true,
+            isStuckWhileChasing: false, obstacleAhead: false),
+            "higher target with partial/blocked NavMesh path must trigger climb");
+        Assert(EvadeChaserBrain.ShouldStartClimbOrJump(
+            isChasing: true, isAlreadyClimbing: false, climbCooldownRemaining: 0f,
+            heightDeltaY: 2.2f, horizontalDistance: 5f, navPathBlockedOrPartial: false,
+            isStuckWhileChasing: false, obstacleAhead: false),
+            "close target on crate/ledge above chaser must trigger climb immediately");
+        Assert(EvadeChaserBrain.ShouldStartClimbOrJump(
+            isChasing: true, isAlreadyClimbing: false, climbCooldownRemaining: 0f,
+            heightDeltaY: 0.3f, horizontalDistance: 4f, navPathBlockedOrPartial: false,
+            isStuckWhileChasing: true, obstacleAhead: true),
+            "stuck chasing against a crate/barrier ahead must trigger vault/climb");
+
+        Assert(EvadeChaserBrain.ShouldStartClimbOrJump(
+            isChasing: true, isAlreadyClimbing: false, climbCooldownRemaining: 0f,
+            heightDeltaY: 7.0f, horizontalDistance: 5f, navPathBlockedOrPartial: true,
+            isStuckWhileChasing: false, obstacleAhead: true),
+            "second-floor height (7.0m) must now be climbable");
+        Assert(EvadeChaserBrain.ShouldStartClimbOrJump(
+            isChasing: true, isAlreadyClimbing: false, climbCooldownRemaining: 0f,
+            heightDeltaY: 24.0f, horizontalDistance: 42f, navPathBlockedOrPartial: true,
+            isStuckWhileChasing: false, obstacleAhead: true),
+            "tall 24m tower/wall at 42m horizontal distance must be climbable (no 3.5m or 28m cap)");
+
+        // Climb vertical speed is exactly 0.75x current chase speed (11.85 m/s at base 15.8, scaling with FasterBots)
+        EvadeChaserBrain.ComputeClimbDisplacement(
+            0f, 0f, 0f, 5f, 12.0f, 0f,
+            EvadeChaserBrain.BaseChaseSpeed, 1f, obstacleAhead: true, elapsedClimbSeconds: 0.1f, deltaTime: 0.1f,
+            out float wallMoveX, out float wallMoveY, out float wallMoveZ);
+        Assert(Math.Abs(wallMoveY - (15.8f * 0.75f * 0.1f)) < 0.001f && wallMoveX > 0f && Math.Abs(wallMoveZ) < 0.001f,
+            $"base climb rate must be exact 0.75x chase speed (1.185m in 0.1s), got ({wallMoveX}, {wallMoveY}, {wallMoveZ})");
+
+        float fasterChaseSpeed = EvadeChaserBrain.BaseChaseSpeed * EvadeSpecialRounds.GetConfig(EvadeSpecialRoundType.FasterBots).ChaserSpeedMultiplier;
+        EvadeChaserBrain.ComputeClimbDisplacement(
+            0f, 0f, 0f, 5f, 12.0f, 0f,
+            fasterChaseSpeed, EvadeSpecialRounds.GetConfig(EvadeSpecialRoundType.FasterBots).ChaserSpeedMultiplier,
+            obstacleAhead: true, elapsedClimbSeconds: 0.5f, deltaTime: 0.1f,
+            out _, out float fasterWallMoveY, out _);
+        Assert(Math.Abs(fasterWallMoveY - (fasterChaseSpeed * 0.75f * 0.1f)) < 0.001f && fasterWallMoveY > wallMoveY,
+            $"FasterBots climb speed must scale automatically to 0.75x boosted chase speed, got {fasterWallMoveY}");
+
+        EvadeChaserBrain.ComputeClimbDisplacement(
+            0f, 7.2f, 0f, 5f, 8.5f, 0f,
+            EvadeChaserBrain.BaseChaseSpeed, 1f, obstacleAhead: false, elapsedClimbSeconds: 0.8f, deltaTime: 0.1f,
+            out float topMoveX, out _, out _);
+        Assert(topMoveX > wallMoveX * 1.8f,
+            $"after clearing ledge lip, horizontal surge ({topMoveX}) must exceed wall-hug horizontal step ({wallMoveX})");
+
+        EvadeChaserBrain.ComputeClimbDisplacement(
+            0f, 0f, 0f, 5f, 3.2f, 0f,
+            EvadeChaserBrain.BaseChaseSpeed, 1f, false, 0.1f, float.NaN,
+            out float nanX, out float nanY, out float nanZ);
+        Assert(nanX == 0f && nanY == 0f && nanZ == 0f, "NaN deltaTime must produce zero climb displacement");
+
+        Assert(!EvadeChaserBrain.ShouldFinishClimb(0.1f, 2.5f, 3.0f, obstacleAhead: false, ceilingBlocked: false, hasWalkableSurfaceBelow: true),
+            "climb must not exit before ClimbMinDurationSeconds unless ceiling-blocked");
+        Assert(EvadeChaserBrain.ShouldFinishClimb(0.1f, 1.0f, 12.0f, obstacleAhead: true, ceilingBlocked: true, hasWalkableSurfaceBelow: false),
+            "solid ceiling overhead must end climb immediately");
+        Assert(!EvadeChaserBrain.ShouldFinishClimb(4.0f, 8.0f, 20.0f, obstacleAhead: true, ceilingBlocked: false, hasWalkableSurfaceBelow: false),
+            "tall climb past 3.2s and 3.5m height must keep climbing smoothly");
+        Assert(EvadeChaserBrain.ShouldFinishClimb(0.8f, 7.05f, 8.50f, obstacleAhead: false, ceilingBlocked: false, hasWalkableSurfaceBelow: true),
+            "clearing onto upper floor (y=7.05) for standing player (center y=8.50) must finish climb cleanly");
+        Assert(EvadeChaserBrain.ShouldFinishClimb(EvadeChaserBrain.ClimbMaxDurationSeconds + 0.1f, 1.0f, 300f, obstacleAhead: true, ceilingBlocked: false, hasWalkableSurfaceBelow: false),
+            "exceeding safety max climb duration must end climb");
+
+        // Sealed mall ceiling clamp keeps chasers inside EvadeMall (atrium 16m ceiling, perimeter 14m ceiling)
+        Assert(Math.Abs(EvadeMallLayout.GetInteriorCeilingY(0f, 0f) - EvadeMallLayout.AtriumCeilingY) < 0.001f,
+            "atrium center must report AtriumCeilingY (16m)");
+        Assert(Math.Abs(EvadeMallLayout.GetInteriorCeilingY(40f, 15f) - EvadeMallLayout.PerimeterCeilingY) < 0.001f,
+            "storefront/corridor perimeter must report PerimeterCeilingY (14m)");
+        float clampedMallY = EvadeChaserBrain.ClampToInteriorCeiling(15.0f, EvadeMallLayout.GetMaxChaserPivotY(40f, 15f), out bool hitMallCeil);
+        Assert(hitMallCeil && clampedMallY < EvadeMallLayout.PerimeterCeilingY,
+            "sealed mall ceiling clamp must stop chasers before reaching the roof");
+        float unclampedMallY = EvadeChaserBrain.ClampToInteriorCeiling(7.0f, EvadeMallLayout.GetMaxChaserPivotY(0f, 0f), out bool hitAtriumMid);
+        Assert(!hitAtriumMid && Math.Abs(unclampedMallY - 7.0f) < 0.001f,
+            "climbing to upper mezzanine (y=7.0) inside mall must not be blocked by ceiling clamp");
+
+        // 13. Downed / Carry / Revive procedural pose math, smooth 0.25s blends, and local camera offsets
+        Assert(EvadePlayerPoseMath.ResolveTargetPose(EvadeSurvivalStatus.Standing, 0, 0) == EvadePlayerVisualPose.Standing,
+            "normal standing player must resolve to Standing pose");
+        Assert(EvadePlayerPoseMath.ResolveTargetPose(EvadeSurvivalStatus.Downed, 0, 0) == EvadePlayerVisualPose.DownedProne,
+            "uncarried downed player must resolve to DownedProne");
+        Assert(EvadePlayerPoseMath.ResolveTargetPose(EvadeSurvivalStatus.Downed, 2, 0) == EvadePlayerVisualPose.CarriedShoulder,
+            "carried downed player must resolve to CarriedShoulder");
+        Assert(EvadePlayerPoseMath.ResolveTargetPose(EvadeSurvivalStatus.Standing, 0, 1) == EvadePlayerVisualPose.RevivingKneel,
+            "standing reviver holding E must resolve to RevivingKneel");
+        Assert(EvadePlayerPoseMath.ResolveTargetPose(EvadeSurvivalStatus.Eliminated, 2, 1) == EvadePlayerVisualPose.Standing,
+            "eliminated player must resolve cleanly back to Standing");
+
+        var blend = new EvadePoseBlendState();
+        Assert(!blend.HasAnyActiveWeight, "fresh pose blend must start with zero weights");
+        blend.Step(EvadePlayerVisualPose.DownedProne, false, 3.0f, 0.125f);
+        Assert(blend.ProneWeight > 0.45f && blend.ProneWeight < 0.55f,
+            $"prone weight halfway through 0.25s blend should be ~0.5, got {blend.ProneWeight}");
+        blend.Step(EvadePlayerVisualPose.DownedProne, false, 3.0f, 0.15f);
+        Assert(Math.Abs(blend.ProneWeight - 1f) < 0.001f && blend.CrawlAmplitude > 0.5f && blend.CrawlPhase > 0f,
+            "moving downed player must reach full prone weight and active crawl cycle");
+
+        EvadePlayerPoseMath.ComputeLocalCameraPose(blend, headWorldY: 2.67f, floorWorldY: 0f,
+            out float downedCamOffsetY, out float downedCamRoll, out float downedCarryBlend);
+        float effectiveDownedEyeY = 2.67f + downedCamOffsetY;
+        Assert(effectiveDownedEyeY >= 0.48f && effectiveDownedEyeY <= 0.58f && downedCamRoll > 4.5f && downedCarryBlend == 0f,
+            $"downed camera must drop near 0.5m above floor with roll tilt (got eyeY={effectiveDownedEyeY}, roll={downedCamRoll})");
+
+        // Crouched player getting downed still lands at ~0.50m above floor without clipping underneath
+        float crouchedDownOffset = EvadePlayerPoseMath.ComputeDownedCameraOffsetY(headWorldY: 1.87f, floorWorldY: 0f);
+        Assert(Math.Abs((1.87f + crouchedDownOffset) - EvadePlayerPoseMath.DownedCameraEyeHeightAboveFloor) < 0.01f,
+            $"crouched downed camera must also land at 0.50m above floor, got {1.87f + crouchedDownOffset}");
+
+        EvadeProceduralBonePose pronePoseA = EvadePlayerPoseMath.ComputeBonePose(blend);
+        Assert(Math.Abs(pronePoseA.ModelLocalEuler.X - EvadePlayerPoseMath.PronePitchDegrees) < 0.1f,
+            "prone model root must pitch forward face-down (~82 deg)");
+        blend.Step(EvadePlayerVisualPose.DownedProne, false, 3.0f, 0.2f);
+        EvadeProceduralBonePose pronePoseB = EvadePlayerPoseMath.ComputeBonePose(blend);
+        Assert(Math.Abs(pronePoseB.UpperArmLEuler.X - pronePoseA.UpperArmLEuler.X) > 2f,
+            "crawling downed player must animate arms continuously as CrawlPhase advances");
+
+        // Transition to CarriedShoulder -> blends CarryWeight to 1 and ProneWeight to 0 over 0.25s
+        blend.Step(EvadePlayerVisualPose.CarriedShoulder, false, 0f, 0.30f);
+        Assert(Math.Abs(blend.CarryWeight - 1f) < 0.001f && blend.ProneWeight == 0f,
+            "picking up downed player must smoothly blend into CarriedShoulder");
+        EvadePlayerPoseMath.ComputeLocalCameraPose(blend, 2.67f, 0f, out _, out float carriedRoll, out float carriedBlend);
+        Assert(Math.Abs(carriedBlend - 1f) < 0.001f && carriedRoll < -5f,
+            $"carried camera must blend fully to carrier shoulder view with subtle roll, got blend={carriedBlend}, roll={carriedRoll}");
+
+        // Reviver kneel + clean blend back out to Standing
+        blend.ResetImmediate();
+        Assert(!blend.HasAnyActiveWeight, "ResetImmediate must zero all pose weights");
+        blend.Step(EvadePlayerVisualPose.RevivingKneel, false, 0f, 0.30f);
+        Assert(Math.Abs(blend.ReviveWeight - 1f) < 0.001f, "holding E must blend reviver into kneeling pose");
+        EvadeProceduralBonePose revivePose = EvadePlayerPoseMath.ComputeBonePose(blend);
+        Assert(revivePose.ModelLocalOffset.Y < -0.4f && revivePose.SpineEuler.X > 20f && revivePose.LowerLegREuler.X > 50f,
+            "reviver kneel must lower body, lean torso forward, and bend knees");
+        EvadePlayerPoseMath.ComputeLocalCameraPose(blend, 2.67f, 0f, out float reviveCamDrop, out _, out _);
+        Assert(reviveCamDrop < -0.5f, "local reviver camera must dip when kneeling to revive");
+        blend.Step(EvadePlayerVisualPose.Standing, false, 0f, 0.30f);
+        Assert(!blend.HasAnyActiveWeight, "releasing E / completing revive must smoothly blend all weights back to zero");
+        blend.Step(EvadePlayerVisualPose.DownedProne, false, float.NaN, float.NaN);
+        Assert(!blend.HasAnyActiveWeight, "NaN deltaTime/speed must not corrupt pose blend state");
+
+        // 11. Airborne target tracking (no stall when player jumps/bhops/grapples midair; no climbing empty air from afar)
+        Assert(!EvadeChaserBrain.ShouldStartClimbOrJump(
+            isChasing: true, isAlreadyClimbing: false, climbCooldownRemaining: 0f,
+            heightDeltaY: 3.0f, horizontalDistance: 14f, navPathBlockedOrPartial: true,
+            isStuckWhileChasing: false, obstacleAhead: false, targetIsAirborne: true),
+            "must NOT climb empty air 14m away when target simply jumped/grappled midair");
+        Assert(EvadeChaserBrain.ShouldStartClimbOrJump(
+            isChasing: true, isAlreadyClimbing: false, climbCooldownRemaining: 0f,
+            heightDeltaY: 3.0f, horizontalDistance: 5f, navPathBlockedOrPartial: false,
+            isStuckWhileChasing: false, obstacleAhead: false, targetIsAirborne: true),
+            "should leap up to tag a close airborne player directly overhead within MaxClimbHeight");
+
+        EvadeChaserBrain.ResolveChaseDestination(
+            chaserY: 0f, targetX: 20f, targetY: 12f, targetZ: -5f,
+            hasGroundHitBelowTarget: true, groundHitY: 0.5f,
+            hasNavSample: true, navSampleX: 19.5f, navSampleY: 0.5f, navSampleZ: -5f,
+            out float navDestX, out float navDestY, out float navDestZ, out bool useDirect1);
+        Assert(!useDirect1 && Math.Abs(navDestX - 19.5f) < 0.001f && Math.Abs(navDestY - 0.5f) < 0.001f,
+            "airborne player over NavMesh must ground-project destination to NavMesh underneath them");
+
+        EvadeChaserBrain.ResolveChaseDestination(
+            chaserY: 2f, targetX: 30f, targetY: 15f, targetZ: 10f,
+            hasGroundHitBelowTarget: false, groundHitY: 0f,
+            hasNavSample: false, navSampleX: 0f, navSampleY: 0f, navSampleZ: 0f,
+            out float fbX, out float fbY, out float fbZ, out bool useDirect2);
+        Assert(useDirect2 && Math.Abs(fbX - 30f) < 0.001f && Math.Abs(fbY - 2f) < 0.001f && Math.Abs(fbZ - 10f) < 0.001f,
+            "airborne player far off-NavMesh must fall back to direct XZ steering instead of stalling");
+
+        // 12. Direct ledge drop-off / leap-off instead of detouring around stairs
+        Assert(!EvadeChaserBrain.ShouldStartLedgeDrop(
+            isChasing: true, isAlreadyInVerticalAction: false, verticalCooldownRemaining: 0f,
+            heightDeltaY: -0.4f, horizontalDistance: 8f, navPathBlockedOrPartial: false,
+            navPathLength: 25f, wallBlockingLedgeEdge: false),
+            "target at similar elevation must not trigger ledge drop");
+        Assert(!EvadeChaserBrain.ShouldStartLedgeDrop(
+            isChasing: true, isAlreadyInVerticalAction: false, verticalCooldownRemaining: 0f,
+            heightDeltaY: -4.0f, horizontalDistance: 10f, navPathBlockedOrPartial: false,
+            navPathLength: 11f, wallBlockingLedgeEdge: false),
+            "direct short NavMesh ramp (11m vs 10m) should stay on NavMesh");
+        Assert(!EvadeChaserBrain.ShouldStartLedgeDrop(
+            isChasing: true, isAlreadyInVerticalAction: false, verticalCooldownRemaining: 0f,
+            heightDeltaY: -4.0f, horizontalDistance: 10f, navPathBlockedOrPartial: true,
+            navPathLength: 30f, wallBlockingLedgeEdge: true),
+            "solid wall blocking ledge edge must prevent trying to drop through wall");
+        Assert(EvadeChaserBrain.ShouldStartLedgeDrop(
+            isChasing: true, isAlreadyInVerticalAction: false, verticalCooldownRemaining: 0f,
+            heightDeltaY: -3.5f, horizontalDistance: 10f, navPathBlockedOrPartial: false,
+            navPathLength: 22f, wallBlockingLedgeEdge: false),
+            "detouring NavMesh path (>1.4x direct distance) to lower target must trigger direct ledge drop");
+        Assert(EvadeChaserBrain.ShouldStartLedgeDrop(
+            isChasing: true, isAlreadyInVerticalAction: false, verticalCooldownRemaining: 0f,
+            heightDeltaY: -2.0f, horizontalDistance: 6f, navPathBlockedOrPartial: true,
+            navPathLength: 0f, wallBlockingLedgeEdge: false),
+            "partial/missing NavMesh path to lower target must trigger direct ledge drop");
+
+        float dropVelY = EvadeChaserBrain.DropInitialJumpVelocityY;
+        EvadeChaserBrain.ComputeLedgeDropStep(
+            0f, 8f, 0f, 10f, 0f, 0f, EvadeChaserBrain.BaseChaseSpeed, ref dropVelY, 0.25f,
+            out float dMoveX, out float dMoveY, out float dMoveZ);
+        Assert(dMoveX > 3f && dMoveY < 0f && dropVelY < 0f && Math.Abs(dMoveZ) < 0.001f,
+            $"ledge drop must accelerate forward & downward under gravity: ({dMoveX}, {dMoveY}, velY={dropVelY})");
+        Assert(!EvadeChaserBrain.ShouldFinishLedgeDrop(0.1f, -5f, hitGroundBelow: true),
+            "ledge drop must not finish before DropMinDurationSeconds");
+        Assert(EvadeChaserBrain.ShouldFinishLedgeDrop(0.4f, -8f, hitGroundBelow: true),
+            "ledge drop hitting ground while descending must finish and re-snap to NavMesh");
+    }
+
+    public static void RunUnityRuntimeAndProtocolAudit(DirectoryInfo repoRoot)
+    {
+        string evadeDir = Path.Combine(repoRoot.FullName, "Assets", "Scripts", "Evade");
+        string chaserServerSrc = File.ReadAllText(Path.Combine(evadeDir, "EvadeChaserServer.cs"));
+        string chaserVisualSrc = File.ReadAllText(Path.Combine(evadeDir, "EvadeChaserVisual.cs"));
+        string specialFxSrc = File.ReadAllText(Path.Combine(evadeDir, "EvadeSpecialEffects.cs"));
+        string networkingSrc = File.ReadAllText(Path.Combine(evadeDir, "EvadeNetworking.cs"));
+        string evadeModeSrc = File.ReadAllText(Path.Combine(evadeDir, "EvadeMode.cs"));
+        string serverPlayerSrc = File.ReadAllText(Path.Combine(repoRoot.FullName, "Assets", "Scripts", "Multiplayer", "Entity", "Server", "ServerPlayer.cs"));
+        string clientPlayerSrc = File.ReadAllText(Path.Combine(repoRoot.FullName, "Assets", "Scripts", "Multiplayer", "Entity", "Client", "ClientPlayer.cs"));
+        string nsmSrc = File.ReadAllText(Path.Combine(repoRoot.FullName, "Assets", "Scripts", "Multiplayer", "NetworkServerManager.cs"));
+        string localWeaponSrc = File.ReadAllText(Path.Combine(repoRoot.FullName, "Assets", "Scripts", "Weapon", "LocalWeaponManager.cs"));
+        string throwableSrc = File.ReadAllText(Path.Combine(repoRoot.FullName, "Assets", "Scripts", "Weapon", "ThrowableManager.cs"));
+        string powerMenuSrc = File.ReadAllText(Path.Combine(repoRoot.FullName, "Assets", "Scripts", "PowerInGameMenu.cs"));
+        string gameStartSrc = File.ReadAllText(Path.Combine(repoRoot.FullName, "Assets", "Scripts", "Menu", "GameStart.cs"));
+        string gameModeTipSrc = File.ReadAllText(Path.Combine(repoRoot.FullName, "Assets", "Scripts", "Menu", "GameModeTip.cs"));
+        string graphicsSettings = File.ReadAllText(Path.Combine(repoRoot.FullName, "ProjectSettings", "GraphicsSettings.asset"));
+
+        // 1. NavMesh-less map fallback + vertical ledge-climbing + direct ledge drop-off + airborne target projection
+        Assert(chaserServerSrc.Contains("_useNavMesh") && chaserServerSrc.Contains("SteerDirectlyToward") && chaserServerSrc.Contains("ProjectToGround"),
+            "EvadeChaserServer must support direct-steering fallback on NavMesh-less maps");
+        Assert(chaserServerSrc.Contains("BeginClimb")
+            && chaserServerSrc.Contains("TickClimbStep")
+            && chaserServerSrc.Contains("FinishClimb")
+            && chaserServerSrc.Contains("IsClimbBlockedByCeilingOrRoof")
+            && chaserServerSrc.Contains("EvadeMallLayout.GetMaxChaserPivotY")
+            && chaserServerSrc.Contains("abortedAtCeiling")
+            && chaserServerSrc.Contains("BeginLedgeDrop")
+            && chaserServerSrc.Contains("TickDropStep")
+            && chaserServerSrc.Contains("FinishLedgeDrop")
+            && chaserServerSrc.Contains("ResolveGroundProjectedTarget")
+            && chaserServerSrc.Contains("IsTargetAirborne")
+            && chaserServerSrc.Contains("TryReattachNavMeshAtCurrentElevation")
+            && chaserServerSrc.Contains("EvadeChaserBrain.IsWithinContactBounds"),
+            "EvadeChaserServer must support uncapped vertical climb with sealed-mall ceiling guards, ledge drop-off, airborne tracking, and tight pill contact bounds");
+        Assert(!chaserVisualSrc.Contains("Collider"),
+            "EvadeChaserVisual billboard must have zero colliders/triggers so catch zone stays the small center pill");
+
+        string poseCtrlSrc = File.ReadAllText(Path.Combine(evadeDir, "EvadePlayerPoseController.cs"));
+        string overlayUiSrc = File.ReadAllText(Path.Combine(evadeDir, "EvadeOverlayUI.cs"));
+        string moveCameraSrc = File.ReadAllText(Path.Combine(repoRoot.FullName, "Assets", "Scripts", "PlayerCameraController", "MoveCamera.cs"));
+        Assert(poseCtrlSrc.Contains("[DefaultExecutionOrder(250)]")
+            && poseCtrlSrc.Contains("UpdateLocalFirstPersonCamera")
+            && poseCtrlSrc.Contains("UpdateRemotePlayerModels")
+            && poseCtrlSrc.Contains("ResetAllImmediate"),
+            "EvadePlayerPoseController must drive local camera + remote model/bone poses cleanly");
+        Assert(moveCameraSrc.Contains("evadeCameraOffset")
+            && moveCameraSrc.Contains("evadeCameraRoll")
+            && moveCameraSrc.Contains("evadeCameraPositionBlend")
+            && moveCameraSrc.Contains("ResetEvadeCameraOverrides"),
+            "MoveCamera must support and reset Evade camera offset/roll/shoulder overrides");
+        Assert(overlayUiSrc.Contains("SetReviveProgress")
+            && overlayUiSrc.Contains("FillMethod.Radial360")
+            && overlayUiSrc.Contains("ReviveBarFill"),
+            "EvadeOverlayUI must render a visible revive progress ring/bar");
+        Assert(networkingSrc.Contains("state.RevivingTargetId")
+            && evadeModeSrc.Contains("status.RevivingTargetId")
+            && evadeModeSrc.Contains("UpdateReviveProgressHud")
+            && evadeModeSrc.Contains("_poseController"),
+            "EvadeNetworking and EvadeMode must sync RevivingTargetId and drive pose controller + revive progress HUD");
+        Assert(chaserVisualSrc.Contains("BillboardSize = 4.5f")
+            && chaserVisualSrc.Contains("BillboardHeightOffset = 2.45f")
+            && chaserVisualSrc.Contains("source.priority = 0;")
+            && chaserVisualSrc.Contains("source.dopplerLevel = 0f;")
+            && chaserVisualSrc.Contains("_boostAudioSource")
+            && chaserVisualSrc.Contains("GetChaserAudioClips(")
+            && chaserVisualSrc.Contains("PickNextAudioVariantIndex(")
+            && chaserVisualSrc.Contains("PlaySyncedAudioClip("),
+            "EvadeChaserVisual must use enlarged 4.5f billboard, loud stacked priority-0 3D audio, and synced multi-variant audio rotation");
+        string grapplingSrc = File.ReadAllText(Path.Combine(repoRoot.FullName, "Assets", "Scripts", "Grappling.cs"));
+        Assert(grapplingSrc.Contains("TryFindGrappleTarget")
+            && grapplingSrc.Contains("GetEvadeSurfaceMask")
+            && grapplingSrc.Contains("GameMode.Evade"),
+            "Grappling.cs must allow grappling solid world surfaces in Evade mode");
+        Assert(evadeModeSrc.Contains("rawSpawns"),
+            "EvadeMode.SelectChaserSpawnPositions must fall back to raw map spawns on NavMesh-less maps");
+
+        // 2. URP 12.1.15 SpriteRenderer billboard, world-meter 3D audio rolloff, flicker light, and Managed Stripping protection
+        Assert(graphicsSettings.Contains("fileID: 10753"),
+            "ProjectSettings/GraphicsSettings.asset must keep Sprites/Default (10753) in m_AlwaysIncludedShaders");
+        Assert(chaserVisualSrc.Contains("AddComponent<SpriteRenderer>()")
+            && chaserVisualSrc.Contains("Sprite.Create(")
+            && chaserVisualSrc.Contains("SpriteMeshType.FullRect")
+            && !chaserVisualSrc.Contains("Shader.Find("),
+            "EvadeChaserVisual must use SpriteRenderer + SpriteMeshType.FullRect instead of fragile Shader.Find MeshRenderer quads");
+        Assert(chaserVisualSrc.Contains("AudioRolloffMode.Custom")
+            && chaserVisualSrc.Contains("BuildChaserAudioRolloffPoints(")
+            && !chaserVisualSrc.Contains("new Keyframe(1f, 0f)")
+            && chaserVisualSrc.Contains("_audioSource.Stop();"),
+            "EvadeChaserVisual must use world-meter CustomRolloff (NOT normalized 1f) and stop audio on destroy");
+        Assert(chaserVisualSrc.Contains("BuildFlickerLight") && chaserVisualSrc.Contains("LightType.Point"),
+            "EvadeChaserVisual must include flickering horror point light");
+
+        // 2b. UnityLinker Managed Stripping Level High protection for Riptide [MessageHandler] methods
+        string linkXmlPath = Path.Combine(evadeDir, "link.xml");
+        Assert(File.Exists(linkXmlPath) && File.Exists(linkXmlPath + ".meta"),
+            "Assets/Scripts/Evade/link.xml and its .meta must exist to prevent UnityLinker stripping");
+        string linkXml = File.ReadAllText(linkXmlPath);
+        Assert(linkXml.Contains("Evade.EvadeMode") && linkXml.Contains("Evade.EvadeNetworking"),
+            "Evade link.xml must preserve Evade.EvadeMode and Evade.EvadeNetworking");
+        Assert(evadeModeSrc.Contains("[Preserve]")
+            && evadeModeSrc.Contains("[MessageHandler((ushort)ServerToClientId.EvadeSync, NetworkManager.PlayerHostedDemoMessageHandlerGroupId)]")
+            && evadeModeSrc.Contains("[MessageHandler((ushort)ClientToServerId.EvadeAction, NetworkServerManager.PlayerHostedDemoMessageHandlerGroupId)]"),
+            "Riptide EvadeSync & EvadeAction [MessageHandler] methods must live on EvadeMode (MonoBehaviour) with [Preserve]");
+        Assert(!networkingSrc.Contains("[MessageHandler("),
+            "EvadeNetworking static class must not duplicate [MessageHandler] methods");
+        Assert(!evadeModeSrc.Contains("chaserGo.transform.SetParent(transform")
+            && !evadeModeSrc.Contains("go.transform.SetParent(transform"),
+            "EvadeMode must spawn chasers at scene root rather than under MapBound transform");
+
+        // 2c. All-Out loss must never show 'You Won' or crash on empty winner list
+        string gameModesSrc = File.ReadAllText(Path.Combine(repoRoot.FullName, "Assets", "Scripts", "GameModes.cs"));
+        string networkManagerSrc = File.ReadAllText(Path.Combine(repoRoot.FullName, "Assets", "Scripts", "Multiplayer", "NetworkManager.cs"));
+        Assert(gameModesSrc.Contains("Evade.EvadeMode.SelectRoundWinners("),
+            "GameModes.GetAvailablePlayers must use EvadeMode.SelectRoundWinners so All-Out returns 0 winners");
+        Assert(networkManagerSrc.Contains("if (list.Count > 0)")
+            && networkManagerSrc.Contains("gameMode == GameMode.Evade && list.Count == 0")
+            && networkManagerSrc.Contains("NEXTBOTS WIN"),
+            "NetworkManager.StopRound must handle empty winner list for Evade All-Out loss without awarding a win");
+
+        // 3. Special effects restore baseline cleanly and never dim chaser lights
+        Assert(specialFxSrc.Contains("_capturedBaseline = false;")
+            && specialFxSrc.Contains("GetComponentInParent<EvadeChaserVisual>()"),
+            "EvadeSpecialEffects must reset baseline on RestoreAll and skip chaser flicker lights");
+
+        // 4. Late-join snapshot sent after InitNetwork (InitRound/PlayerSpawn) and carried movement guarded
+        int initCaseIdx = serverPlayerSrc.IndexOf("case RequestDataType.Init:", StringComparison.Ordinal);
+        int initRoundCaseIdx = serverPlayerSrc.IndexOf("case RequestDataType.InitRound:", StringComparison.Ordinal);
+        Assert(initCaseIdx > 0 && initRoundCaseIdx > initCaseIdx, "RequestData cases missing in ServerPlayer.cs");
+        string initCaseBody = serverPlayerSrc.Substring(initCaseIdx, initRoundCaseIdx - initCaseIdx);
+        Assert(!initCaseBody.Contains("SendLateJoinSnapshot"),
+            "SendLateJoinSnapshot must NOT be called in RequestDataType.Init (before EvadeMode is instantiated)");
+        Assert(serverPlayerSrc.Substring(initRoundCaseIdx).Contains("SendLateJoinSnapshot"),
+            "SendLateJoinSnapshot must be called in RequestDataType.InitRound");
+        Assert(serverPlayerSrc.Contains("IsPlayerBeingCarriedServer"),
+            "ServerPlayer.PlayerMovement must avoid overwriting position of carried players");
+        Assert(nsmSrc.Contains("EvadeMode.ResetSessionState()"),
+            "NetworkServerManager.ResetProperties must reset Evade session round counter");
+
+        // 5. Mode switching UI cleanup & clean 3rd-down elimination camera
+        Assert(gameStartSrc.Contains("GameMode.Evade") && gameStartSrc.Contains("RestoreLocalization"),
+            "GameStart must handle Evade icon/title and restore localization for other modes");
+        Assert(gameModeTipSrc.Contains("GameMode.Evade") && gameModeTipSrc.Contains("RestoreLocalization"),
+            "GameModeTip must handle Evade description and restore localization for other modes");
+        Assert(clientPlayerSrc.Contains("NetworkManager.ClientGameMode == GameMode.Evade")
+            && clientPlayerSrc.Contains("\"Nextbot\""),
+            "ClientPlayer must show Nextbot killfeed and invoke DeadCamera cleanly on Evade elimination");
+        Assert(localWeaponSrc.Contains("GameMode.Evade")
+            && throwableSrc.Contains("NetworkManager.ClientGameMode != GameMode.Evade")
+            && powerMenuSrc.Contains("GameMode.Evade"),
+            "LocalWeaponManager, ThrowableManager, and PowerInGameMenu must cleanly disable guns/throwables/powers in Evade");
+
+        // 6. Packet opcode read/write symmetry across EvadeNetworking.cs and EvadeMode.cs
+        foreach (string syncOpcode in new[]
+        {
+            "ChaserSpawn", "ChaserPositions", "ChaserDespawn",
+            "RoundMeta", "PlayerState", "KnockbackEffect", "PlayerRemoved",
+        })
+        {
+            Assert(networkingSrc.Contains($"EvadeSyncOpcode.{syncOpcode}"),
+                $"EvadeNetworking missing writer for EvadeSyncOpcode.{syncOpcode}");
+            Assert(evadeModeSrc.Contains($"case EvadeSyncOpcode.{syncOpcode}:"),
+                $"EvadeMode missing reader for EvadeSyncOpcode.{syncOpcode}");
+        }
+
+        foreach (string actionOpcode in new[] { "ToggleCarry", "SetReviveHold", "ShoveChaser" })
+        {
+            Assert(networkingSrc.Contains($"EvadeActionOpcode.{actionOpcode}"),
+                $"EvadeNetworking missing writer for EvadeActionOpcode.{actionOpcode}");
+            Assert(evadeModeSrc.Contains($"case EvadeActionOpcode.{actionOpcode}:"),
+                $"EvadeMode missing reader for EvadeActionOpcode.{actionOpcode}");
+        }
+
+        // 7. Dedicated server (UNITY_SERVER) C# 9 parse check & zero .NET 5+ APIs in Evade scripts
+        var serverSymbols = new[]
+        {
+            "UNITY_SERVER", "UNITY_STANDALONE_LINUX", "UNITY_2021_3_OR_NEWER", "UNITY_2021_2_OR_NEWER",
+            "UNITY_2021_1_OR_NEWER", "UNITY_2020_3_OR_NEWER", "STEAMWORKS_LIN_OSX",
+        };
+        var parseOpts = new CSharpParseOptions(LanguageVersion.CSharp9, preprocessorSymbols: serverSymbols);
+        foreach (string file in Directory.EnumerateFiles(evadeDir, "*.cs", SearchOption.AllDirectories))
+        {
+            string code = File.ReadAllText(file);
+            SyntaxTree tree = CSharpSyntaxTree.ParseText(code, parseOpts, file);
+            Diagnostic[] errors = tree.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error).ToArray();
+            Assert(errors.Length == 0, $"UNITY_SERVER C# 9 parse errors in {file}: {string.Join("; ", errors.Select(e => e.ToString()))}");
+            Assert(!code.Contains("float.IsFinite") && !code.Contains("double.IsFinite") && !code.Contains("Random.Shared"),
+                $"Unsupported .NET 5+ API found in Unity 2021 script: {file}");
+        }
+
+        // 8. Dedicated pure-indoor Abandoned Mega-Mall (EvadeMall) layout, builder, and wiring audit
+        VerifyEvadeMallSpecificationAndBuilder(repoRoot);
+    }
+
+    private static void VerifyEvadeMallSpecificationAndBuilder(DirectoryInfo repoRoot)
+    {
+        // Pure-indoor footprint, ceiling clearance, and NavMesh bake dimensions
+        Assert(EvadeMallLayout.TotalWidthX >= 90f && EvadeMallLayout.TotalDepthZ >= 80f,
+            "Abandoned Mega-Mall must be a large indoor mall footprint");
+        Assert(EvadeMallLayout.UpperFloorY - EvadeMallLayout.GroundFloorY >= 6.5f
+            && EvadeMallLayout.AtriumCeilingY >= 15f
+            && EvadeMallLayout.ServiceCorridorWidth >= EvadeMallLayout.MinWalkableClearance
+            && EvadeMallLayout.MezzanineWalkwayWidth >= EvadeMallLayout.MinWalkableClearance,
+            "EvadeMall floor/corridor clearances must comfortably fit 4.5m nextbots");
+
+        // All 4 escalator ramps connect ground <-> upper mezzanine with width >= 6m and gentle slope <= 28 deg
+        Assert(EvadeMallLayout.EscalatorRamps.Length == 4, "EvadeMall must have 4 escalator ramps");
+        foreach (EvadeMallRampDef ramp in EvadeMallLayout.EscalatorRamps)
+        {
+            Assert(ramp.WidthZ >= EvadeMallLayout.MinWalkableClearance,
+                $"escalator ramp {ramp.Name} width {ramp.WidthZ}m must be >= {EvadeMallLayout.MinWalkableClearance}m");
+            Assert(ramp.SlopeDegrees > 10f && ramp.SlopeDegrees <= EvadeMallLayout.MaxRampSlopeDegrees,
+                $"escalator ramp {ramp.Name} slope {ramp.SlopeDegrees:F1} deg must be <= {EvadeMallLayout.MaxRampSlopeDegrees} deg");
+            Assert(Math.Abs(ramp.BottomY - EvadeMallLayout.GroundFloorY) < 0.01f
+                && Math.Abs(ramp.TopY - EvadeMallLayout.UpperFloorY) < 0.01f,
+                $"escalator ramp {ramp.Name} must join GroundFloorY and UpperFloorY");
+        }
+
+        // Food-court planter islands are strictly inside the atrium and spaced >= 8m edge-to-edge
+        Assert(EvadeMallLayout.FoodCourtIslands.Length == 4, "EvadeMall must have 4 food-court planter islands");
+        float minIslandGap = EvadeMallLayout.GetMinEdgeGapBetweenFoodCourtIslands();
+        Assert(minIslandGap >= 8.0f, $"food-court islands must be spaced >= 8.0m apart, got {minIslandGap:F2}m");
+        foreach (EvadeMallRect island in EvadeMallLayout.FoodCourtIslands)
+        {
+            Assert(EvadeMallLayout.AtriumOpening.ContainsPoint(island.MinX, island.MinZ, margin: 2f)
+                && EvadeMallLayout.AtriumOpening.ContainsPoint(island.MaxX, island.MaxZ, margin: 2f),
+                "every food-court island must sit well inside the central atrium");
+        }
+
+        // All 8 storefronts (4 Ground, 4 Upper) have >= 2 exits (all 3 exits >= 6.5m) => zero dead ends
+        Assert(EvadeMallLayout.Storefronts.Length == 8, "EvadeMall must have 8 storefronts across 2 floors");
+        Assert(EvadeMallLayout.Storefronts.Count(s => s.FloorIndex == 0) == 4
+            && EvadeMallLayout.Storefronts.Count(s => s.FloorIndex == 1) == 4,
+            "EvadeMall must have 4 ground-floor and 4 upper-floor storefronts");
+        foreach (EvadeMallStorefrontDef store in EvadeMallLayout.Storefronts)
+        {
+            Assert(store.ExitCount >= 2, $"storefront {store.Name} must have >= 2 exits (zero dead ends)");
+            Assert(store.FrontDoorWidth >= EvadeMallLayout.MinWalkableClearance
+                && store.RearDoorWidth >= EvadeMallLayout.MinWalkableClearance
+                && store.SideDoorWidth >= EvadeMallLayout.MinWalkableClearance,
+                $"storefront {store.Name} doorways must all be >= {EvadeMallLayout.MinWalkableClearance}m wide");
+            Assert(EvadeMallLayout.Footprint.ContainsPoint(store.Bounds.MinX, store.Bounds.MinZ, margin: EvadeMallLayout.ServiceCorridorWidth - 0.1f)
+                && EvadeMallLayout.Footprint.ContainsPoint(store.Bounds.MaxX, store.Bounds.MaxZ, margin: EvadeMallLayout.ServiceCorridorWidth - 0.1f),
+                $"storefront {store.Name} must leave full {EvadeMallLayout.ServiceCorridorWidth}m service corridor ring around perimeter");
+        }
+
+        // All 16 player spawns and 14 chaser spawns lie on valid walkable floors inside the sealed building
+        Assert(EvadeMallLayout.PlayerSpawns.Length == 16, "EvadeMall must define 16 player spawns");
+        Assert(EvadeMallLayout.PlayerSpawns.Count(s => s.FloorIndex == 0) == 8
+            && EvadeMallLayout.PlayerSpawns.Count(s => s.FloorIndex == 1) == 8,
+            "EvadeMall player spawns must split 8 ground / 8 upper");
+        foreach (EvadeMallSpawnDef sp in EvadeMallLayout.PlayerSpawns)
+        {
+            Assert(EvadeMallLayout.IsPointOnWalkableFloor(sp.X, sp.Z, sp.FloorIndex),
+                $"player spawn {sp.Name} ({sp.X}, {sp.Y}, {sp.Z}) is not on walkable floor {sp.FloorIndex}");
+        }
+
+        Assert(EvadeMallLayout.ChaserSpawns.Length == 14, "EvadeMall must define 14 dedicated chaser spawns");
+        Assert(EvadeMallLayout.ChaserSpawns.Count(s => s.FloorIndex == 0) == 7
+            && EvadeMallLayout.ChaserSpawns.Count(s => s.FloorIndex == 1) == 7,
+            "EvadeMall chaser spawns must split 7 ground / 7 upper");
+        foreach (EvadeMallSpawnDef sp in EvadeMallLayout.ChaserSpawns)
+        {
+            Assert(EvadeMallLayout.IsPointOnWalkableFloor(sp.X, sp.Z, sp.FloorIndex),
+                $"chaser spawn {sp.Name} ({sp.X}, {sp.Y}, {sp.Z}) is not on walkable floor {sp.FloorIndex}");
+        }
+
+        // All 12 overhead grapple pods hang strictly inside the central atrium below the skylight ceiling
+        Assert(EvadeMallLayout.GrapplePods.Length == 12, "EvadeMall must define 12 overhead grapple anchor pods");
+        foreach (var pod in EvadeMallLayout.GrapplePods)
+        {
+            Assert(EvadeMallLayout.AtriumOpening.ContainsPoint(pod.X, pod.Z, margin: 4f)
+                && pod.Y > EvadeMallLayout.UpperFloorY + 3f && pod.Y < EvadeMallLayout.AtriumCeilingY - 2f,
+                $"grapple pod ({pod.X}, {pod.Y}, {pod.Z}) must hang cleanly inside the central atrium");
+        }
+
+        // Verify Editor scene builder + BuildLocalWindows + runtime map registration & display wiring
+        string builderPath = Path.Combine(repoRoot.FullName, "Assets", "Editor", "EvadeMallSceneBuilder.cs");
+        string buildWinPath = Path.Combine(repoRoot.FullName, "Assets", "Scripts", "Editor", "BuildLocalWindows.cs");
+        string builderSrc = File.ReadAllText(builderPath);
+        string buildWinSrc = File.ReadAllText(buildWinPath);
+        string mapManagerSrc = File.ReadAllText(Path.Combine(repoRoot.FullName, "Assets", "Scripts", "Map", "MapManager.cs"));
+        string mapItemSrc = File.ReadAllText(Path.Combine(repoRoot.FullName, "Assets", "Scripts", "Menu", "MapPrefabItemUI.cs"));
+        string loadingSrc = File.ReadAllText(Path.Combine(repoRoot.FullName, "Assets", "Scripts", "Manager", "LoadingManager.cs"));
+        string evadeModeSrc = File.ReadAllText(Path.Combine(repoRoot.FullName, "Assets", "Scripts", "Evade", "EvadeMode.cs"));
+        string linkXml = File.ReadAllText(Path.Combine(repoRoot.FullName, "Assets", "Scripts", "Evade", "link.xml"));
+
+        Assert(builderSrc.Contains("MenuItem(\"Tools/Evade/Build Abandoned Mega-Mall Scene\")")
+            && builderSrc.Contains("public static void BuildAndBakeScene()")
+            && builderSrc.Contains("LayerGround = 3")
+            && builderSrc.Contains("LayerGrapple = 10")
+            && builderSrc.Contains("NavMeshBuilder.BuildNavMesh()")
+            && builderSrc.Contains("EvadeChaserSpawnPoints")
+            && builderSrc.Contains("Assets/Prefab/Canvas.prefab")
+            && builderSrc.Contains("Assets/Prefab/UI/Box.prefab")
+            && builderSrc.Contains("Assets/Settings/SampleSceneProfile.asset")
+            && builderSrc.Contains("EnsureSceneRegisteredInBuildSettings"),
+            "EvadeMallSceneBuilder must build complete scene systems, layers, NavMesh bake, and EditorBuildSettings registration");
+        Assert(buildWinSrc.Contains("EvadeMallSceneBuilder.EnsureSceneBuiltAndRegistered"),
+            "BuildLocalWindows.Build must automatically build & register EvadeMall when missing");
+        Assert(mapManagerSrc.Contains("EvadeMapCatalog.EnsureEvadeMallRegistered"),
+            "MapManager.Awake must register EvadeMall at runtime when scene is in build");
+        Assert(mapItemSrc.Contains("EvadeMapCatalog.HasCustomDisplayName")
+            && loadingSrc.Contains("EvadeMapCatalog.HasCustomDisplayName")
+            && evadeModeSrc.Contains("EvadeChaserSpawnPoints.Instance")
+            && evadeModeSrc.Contains("EvadeMapCatalog.GetDisplayName")
+            && linkXml.Contains("Evade.EvadeChaserSpawnPoints"),
+            "UI/Loading/EvadeMode/link.xml must display 'Abandoned Mall' and honor dedicated EvadeChaserSpawnPoints");
+
+        // C# 9 Editor parse check on EvadeMallSceneBuilder.cs and BuildLocalWindows.cs
+        var editorParseOpts = new CSharpParseOptions(
+            LanguageVersion.CSharp9,
+            preprocessorSymbols: new[] { "UNITY_EDITOR", "UNITY_2021_3_OR_NEWER" });
+        foreach (string editorFile in new[] { builderPath, buildWinPath })
+        {
+            SyntaxTree tree = CSharpSyntaxTree.ParseText(File.ReadAllText(editorFile), editorParseOpts, editorFile);
+            Diagnostic[] errors = tree.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error).ToArray();
+            Assert(errors.Length == 0, $"UNITY_EDITOR C# 9 parse errors in {editorFile}: {string.Join("; ", errors.Select(e => e.ToString()))}");
+        }
+    }
+
+    private static void VerifyRgbaPng(string filePath)
+    {
+        byte[] data = File.ReadAllBytes(filePath);
+        Assert(data.Length >= 33, $"PNG too small: {filePath}");
+        byte[] sig = { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A };
+        for (int i = 0; i < sig.Length; i++)
+        {
+            Assert(data[i] == sig[i], $"invalid PNG signature in {filePath}");
+        }
+
+        // IHDR chunk starts at byte 8: length (4), 'IHDR' (4), width (4), height (4), bitDepth (1), colorType (1)
+        Assert(data[12] == 'I' && data[13] == 'H' && data[14] == 'D' && data[15] == 'R',
+            $"missing IHDR chunk in {filePath}");
+        byte bitDepth = data[24];
+        byte colorType = data[25];
+        Assert(bitDepth == 8 && colorType == 6,
+            $"expected 8-bit RGBA PNG (bitDepth=8, colorType=6) in {filePath}, got bitDepth={bitDepth}, colorType={colorType}");
+    }
+
+    private static void VerifyMp3File(string filePath)
+    {
+        byte[] data = File.ReadAllBytes(filePath);
+        Assert(data.Length >= 4096, $"MP3 unexpectedly small ({data.Length} bytes): {filePath}");
+        bool hasId3 = data[0] == 'I' && data[1] == 'D' && data[2] == '3';
+        bool hasMpegSync = data[0] == 0xFF && (data[1] & 0xE0) == 0xE0;
+        Assert(hasId3 || hasMpegSync, $"invalid MP3 header in {filePath}");
+    }
+
+    private static void VerifyMetaFiles(string rootDir, HashSet<string> seenGuids)
+    {
+        foreach (string entry in Directory.EnumerateFileSystemEntries(rootDir, "*", SearchOption.AllDirectories))
+        {
+            if (entry.EndsWith(".meta", StringComparison.Ordinal))
+            {
+                string content = File.ReadAllText(entry);
+                Match m = Regex.Match(content, @"^guid:\s*([0-9a-fA-F]{32})\s*$", RegexOptions.Multiline);
+                Assert(m.Success, $"invalid or missing 32-hex guid in {entry}");
+                Assert(seenGuids.Add(m.Groups[1].Value), $"duplicate meta GUID {m.Groups[1].Value} in {entry}");
+                continue;
+            }
+
+            Assert(File.Exists(entry + ".meta"), $"missing Unity .meta file for {entry}");
+        }
+    }
+
+    internal static void Assert(bool condition, string message)
+    {
+        if (!condition)
+        {
+            throw new Exception(message);
+        }
+    }
+}

@@ -6,7 +6,8 @@ namespace Multiplayer
     // Bump Version when message IDs, field order or types, or the meaning of synced data change.
     public static class NetworkProtocol
     {
-        public const int Version = 2;
+        // Merge 1 hosts can rotate into Evade, which stable V2.1 clients cannot load.
+        public const int Version = 3;
 
         public const string LobbyKey = "ProtocolVersion";
 

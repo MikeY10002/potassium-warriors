@@ -243,6 +243,7 @@ namespace Manager
 
             // yield return new WaitForSeconds(0.2f);
 
+            Evade.EvadeVoteDisplay.RestoreLocalization(title);
             title.SetEntry("Menu");
             title.RefreshString();
 
@@ -330,7 +331,15 @@ namespace Manager
             desiredProgress = 0;
             progressBar.value = 0;
             requestDone = false;
-            title.SetEntry(map);
+            if (Evade.EvadeMapCatalog.HasCustomDisplayName(map))
+            {
+                Evade.EvadeVoteDisplay.ApplyTextFallback(title, Evade.EvadeMapCatalog.GetDisplayName(map));
+            }
+            else
+            {
+                Evade.EvadeVoteDisplay.RestoreLocalization(title);
+                title.SetEntry(map);
+            }
             if (NetworkManager.ClientGameMode == GameMode.SpecialGameMode ||
                 NetworkManager.ClientGameMode == GameMode.SpecialNormalGameMode)
             {
@@ -408,6 +417,7 @@ namespace Manager
             if (NetworkManager.ClientGameMode == GameMode.GunGame ||
                 NetworkManager.ClientGameMode == GameMode.RocketMode ||
                 NetworkManager.ClientGameMode == GameMode.KnifeFlight ||
+                NetworkManager.ClientGameMode == GameMode.Evade ||
                 NetworkManager.ClientGameMode == GameMode.Randomizer)
                 PowerInGameMenu.Instance.active = false;
 
@@ -465,7 +475,7 @@ namespace Manager
             }
 
             GameUIManager.Instance.gameModeMap.SetEntry($"{gamemode}_Map");
-            GameUIManager.Instance.gameModeMap.StringReference.Arguments = new List<object> { map };
+            GameUIManager.Instance.gameModeMap.StringReference.Arguments = new List<object> { Evade.EvadeMapCatalog.GetDisplayName(map) };
             GameUIManager.Instance.gameModeMap.RefreshString();
         }
         IEnumerator JoinWorkshopMap(PublishedFileId_t map, int external)
@@ -665,7 +675,15 @@ namespace Manager
             NotificationMenu.Instance.SetCanvas(false);
             desiredProgress = 0;
             progressBar.value = 0;
-            title.SetEntry(map);
+            if (Evade.EvadeMapCatalog.HasCustomDisplayName(map))
+            {
+                Evade.EvadeVoteDisplay.ApplyTextFallback(title, Evade.EvadeMapCatalog.GetDisplayName(map));
+            }
+            else
+            {
+                Evade.EvadeVoteDisplay.RestoreLocalization(title);
+                title.SetEntry(map);
+            }
 
             backGround.texture = texture2D;
             SetAlpha(1f);

@@ -1,4 +1,10 @@
-# Potassium Warriors · V2.1
+# Potassium Warriors · Merge 1 playtest
+
+**[Download PotassiumLauncher 1.2.0](https://github.com/MikeY10002/potassium-warriors/releases/download/launcher-v1.2.0/PotassiumLauncher.exe)** or click **Update Launcher** in 1.1.0. Choose **Merge 1** under **Version**, then download and play. Your Main and Evade installs stay in their own folders.
+
+This branch combines V2.1 with Evade and the Abandoned Mega-Mall. For multiplayer, everyone in the party should select **Merge 1**. Merge 1 hosts use protocol 3. Main and the original Evade channel still use protocol 2. Six chaser slots use original sound effects in this build.
+
+## Stable game
 
 **[Download V2.1 for Windows (64-bit ZIP)](https://github.com/MikeY10002/potassium-warriors/releases/download/V2.1/Potassium-Warriors-V2.1-Windows-x64.zip)**
 
