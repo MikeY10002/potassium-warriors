@@ -46,6 +46,8 @@ Paths below are relative to `Assets/Scripts` unless they start at the project ro
 
 ## Verification
 
+- For a Windows release, run Unity with `-batchmode -quit -executeMethod BuildLocalWindows.Build -releaseBuild` in a clean project with an empty `Builds/Windows-Release` destination. Package it with `rtk proxy python tools/ci/stage_windows.py . Builds/<name> <full-commit-sha> --build Builds/Windows-Release --release --zip Builds/<name>.zip`. Keep the release version in BuildLocalWindows, packaging tests, package instructions and both README links in sync. Verify the ZIP before publishing and keep local recordings out of the archive.
+
 - Use `-modesBuild` with `BuildLocalWindows.Build` to write `Builds/Windows-Modes`. Verify stack reset on death, joining mid-streak, forward knife dashes on the ground, upward launches, chained air swings, no guns after respawn and sniper zoom transitions on two updated clients. `Movement.KnifeDash` applies the boost and delays ground braking.
 
 - For Kill Confirm pickups run Unity in batch mode with `-executeMethod CheckKillcamVisuals.CheckPickupEffects`. Both fireworks can be absent. Check that claiming and denying pickups remove the item even without effects. Use `-pickupBuild` with `BuildLocalWindows.Build` for `Builds/Windows-PickupFix`.

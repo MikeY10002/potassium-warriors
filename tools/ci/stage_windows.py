@@ -20,7 +20,7 @@ EXCLUDE = {"steamworkshoptemp", "maps", "demos", "logs", "crashes"}
 NOTICES = {"license", "license.txt", "license.md", "attribution.txt", "notice", "notice.md"}
 
 
-def stage(project, build, output, revision, reused=False):
+def stage(project, build, output, revision, reused=False, release=False):
     if not re.fullmatch("[0-9a-f]{40}", revision):
         raise ValueError("Expected a full commit SHA")
     build = project / build
@@ -63,8 +63,10 @@ def stage(project, build, output, revision, reused=False):
             if source.is_file() and (name in NOTICES or (name.startswith("third") and "notices" in name and name.endswith(".md"))):
                 copy(source, Path("Notices") / source.relative_to(project))
     provenance = "Repackaged from an existing Unity player. No fresh Unity build." if reused else "Built by GitHub Actions."
+    if release:
+        provenance = "Windows x64 release"
     (output / "READ ME.txt").write_text(
-        f"Potassium Warriors V2.0 | Windows x64 test player\nSource revision: {revision}\n{provenance}\n\n"
+        f"Potassium Warriors V2.1 | {provenance}\nSource revision: {revision}\n\n"
         "Extract the whole ZIP to a new folder. Keep the files together.\n"
         "Open Steam with Banana Shooter in your library. Close the original game.\n"
         "Run BananaShooter2.exe here. Everyone should use the same build.\n"
@@ -79,10 +81,12 @@ if __name__ == "__main__":
     parser.add_argument("output", type=Path)
     parser.add_argument("revision")
     parser.add_argument("--build", default="Builds/Windows")
-    parser.add_argument("--reused", action="store_true")
+    kind = parser.add_mutually_exclusive_group()
+    kind.add_argument("--reused", action="store_true")
+    kind.add_argument("--release", action="store_true")
     parser.add_argument("--zip", type=Path)
     args = parser.parse_args()
-    stage(args.project, args.build, args.output, args.revision, args.reused)
+    stage(args.project, args.build, args.output, args.revision, args.reused, args.release)
     if args.zip:
         with zipfile.ZipFile(args.zip, "x", zipfile.ZIP_DEFLATED, compresslevel=1) as archive:
             for file in args.output.rglob("*"):
