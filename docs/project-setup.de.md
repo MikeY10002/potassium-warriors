@@ -13,7 +13,7 @@ Um das Spiel im Editor ohne Änderungen zu starten, musst du [Banana Shooter](ht
 ## 1. Klon das Projekt
 
 Klon das Projekt mit:
-```git clone https://github.com/Squalive/banana-shooter.git```
+```git clone https://github.com/MikeY10002/potassium-warriors.git```
 
 Dieser Vorgang kann eine Weile dauern, weil das Projekt große Dateien enthält darunter Texturen, Modelle und Audios (etwa 1,4 GB durch Git LFS).
 

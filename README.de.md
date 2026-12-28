@@ -1,38 +1,36 @@
-<div align="center">
-    <img src="Assets/Artwork/Texture/AvataBS.png" width="80px" alt="bs logo">
+# Potassium Warriors · V2.0
 
-  [Projekt Setup] | [Mitwirken]
-</div>
+Potassium Warriors ist ein Community-Fork von [Banana Shooter](https://github.com/Squalive/banana-shooter). Wir wollen Funktionen einbauen, die uns gefallen, und dabei den schrägen Charme des Originals bewahren.
 
-[Projekt Setup]: docs/project-setup.de.md
-[Mitwirken]: CONTRIBUTING.de.md
+**[Unter Windows spielen](#unter-windows-spielen)** · [EXE erstellen](#exe-erstellen) · [English](README.md)
 
-[![en](https://img.shields.io/badge/lang-en-red.svg)](./README.md)
-[![de](https://img.shields.io/badge/lang-de-yellow.svg)](./README.de.md)
+## Unter Windows spielen
 
-# Banana Shooter
-[Banana Shooter](https://store.steampowered.com/app/1949740/Banana_Shooter/) ist ein schnelles Ego Shooter Spiel bei dem man sich bewegt und auf die Bösen schießt.
+**Du hast schon die Windows-Version?** Entpacke die ZIP-Datei, öffne Steam und starte **`BananaShooter2.exe`** per Doppelklick. Dafür brauchst du kein Unity.
 
-![hero](docs/images/hero.jpg)
+1. Melde dich bei Steam an und füge das kostenlose [Banana Shooter](https://store.steampowered.com/app/1949740/Banana_Shooter/) deiner Bibliothek hinzu. Lass Steam geöffnet und schließe das Originalspiel.
+2. Klicke mit der rechten Maustaste auf die ZIP-Datei und wähle **Alle extrahieren**. Lass die EXE zusammen mit `BananaShooter2_Data`, `MonoBleedingEdge`, `UnityPlayer.dll` und `steam_appid.txt` im selben Ordner.
+3. Starte **`BananaShooter2.exe`**. Die Schaltfläche **Spielen** in Steam startet das Original. Für eine gemeinsame Partie sollten alle dieselbe Version des Forks starten, bevor sie eine Einladung annehmen.
 
-Dieses Repo ist für die, die neugierig auf einen blick **Hinter den Kulissen** sind, und auch für Leute, die abgeleitete Werke machen wollen.
+**Du findest die EXE nicht?** Über **Code → Download ZIP** erhältst du den Quellcode. Schau unter [Releases](https://github.com/MikeY10002/potassium-warriors/releases) nach einer Windows-Version. Falls dort keine verfügbar ist, kannst du die EXE selbst erstellen.
 
-Nebenbemerkung: Dieses Projekt hält beim Einsatz von Unity nicht die besten Standards ein, bitte folge nicht dem, was ich hier gemacht habe!
+![Banana Shooter im Spiel](docs/images/hero.jpg)
 
-# Starte das Spiel
+## EXE erstellen
 
-Offizielle Versionen gibt es auf Steam, geh einfach auf Steam und spiele es, vertraue nicht einfach Dritten die Downloads anbieten.
+Installiere [Git](https://git-scm.com/), [Git LFS](https://git-lfs.com/), Unity Hub und **Unity 2021.3.45f2** mit Windows-Build-Unterstützung. Öffne PowerShell und klone den Fork.
 
-# Öffne es im Editor
+```powershell
+git lfs install
+git clone https://github.com/MikeY10002/potassium-warriors.git
+cd potassium-warriors
+git lfs pull
+```
 
-Sieh dir [Projekt Setup] für mehr Details an.
+1. Füge in Unity Hub den Projektordner mit `Assets`, `Packages` und `ProjectSettings` hinzu. Öffne ihn mit **2021.3.45f2** und warte, bis der Import abgeschlossen ist.
+2. Wähle im Unity-Editor **Build → Local Windows (Mono)**.
+3. Starte bei geöffnetem Steam **`Builds/Windows/BananaShooter2.exe`**. Kopiere den gesamten Ordner `Builds/Windows`, wenn du das Spiel verschieben möchtest.
 
-# Mitwirken
+Zum Testen im Editor öffnest du `Assets/Scenes/LoadScene.unity` und drückst **Play**.
 
-Wenn du zu diesem Projekt beitragen möchtest, sieh dir [Mitwirken] für mehr Details an.
-
-Wenn du Bugs melden oder nach neuen Features fragen willst, sieh dir [Issues](https://github.com/Squalive/banana-shooter/issues) an.
-
-# Lizenzierung
-
-Siehe [License](LICENSE.md) für mehr Details.
+[Projekteinrichtung](docs/project-setup.de.md) · [Pull Requests testen (Englisch)](README.md#test-a-pull-request) · [Mitwirken](CONTRIBUTING.de.md) · [MIT-Lizenz](LICENSE.md)

@@ -13,7 +13,7 @@ In order to run the game without modification in the editor, you're required to 
 ## 1. Clone the project
 
 Clone the project by:
-```git clone https://github.com/Squalive/banana-shooter.git```
+```git clone https://github.com/MikeY10002/potassium-warriors.git```
 
 This process might take a while because the project contains large files including textures, models, audios (about 1.4 GB through Git LFS).
 
