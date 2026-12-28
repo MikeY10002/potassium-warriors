@@ -15,3 +15,5 @@ jobs:
       - name: Run regression suite
         working-directory: tools/verification
         run: dotnet run --project RegressionTests.csproj
+      - name: Test Windows player packaging
+        run: python3 -B -m unittest discover -s tools/ci -v
