@@ -204,8 +204,9 @@ namespace Multiplayer
 
         private Coroutine _joinServerCoroutine;
 
-        public void Connect(uint ip, ushort port)
+        public void Connect(uint ip, ushort port, int protocol = NetworkProtocol.Version)
         {
+            if (!NetworkProtocol.CanJoin(protocol)) return;
             UIManager.Instance.StartConnecting();
             foreach (var gameObject in UIManager.Instance.withoutLoading)
             {
@@ -215,10 +216,10 @@ namespace Multiplayer
             UIManager.Instance.SetButton(LobbyMenu.Instance.button);
             if (_joinServerCoroutine != null)
                 StopCoroutine(_joinServerCoroutine);
-            _joinServerCoroutine = StartCoroutine(JoinServerAsync(ip, port));
+            _joinServerCoroutine = StartCoroutine(JoinServerAsync(ip, port, protocol));
         }
 
-        IEnumerator JoinServerAsync(uint ip, ushort port)
+        IEnumerator JoinServerAsync(uint ip, ushort port, int protocol)
         {
             // Debug.Log(NetworkManager.Instance.connecting);
             while (NetworkManager.Instance.connecting)
@@ -237,7 +238,8 @@ namespace Multiplayer
 
             // NetworkManager.Instance.Client.ChangeTransport(new UdpClient());
 
-            NetworkManager.Instance.Client.Connect($"{ip}:{port}", 5, NetworkManager.PlayerHostedDemoMessageHandlerGroupId, NetworkProtocol.ConnectMessage());
+            Debug.Log($"Joining dedicated server with protocol {protocol}");
+            NetworkManager.Instance.Client.Connect($"{ip}:{port}", 5, NetworkManager.PlayerHostedDemoMessageHandlerGroupId, NetworkProtocol.ConnectMessage(protocol));
         }
         public void Connect(string hostAddress)
         {

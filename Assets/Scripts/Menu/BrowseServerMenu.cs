@@ -341,10 +341,10 @@ namespace Menu
 
             if (IsAvailable(serverDetail) && !ActiveServerItems.ContainsKey(serverDetail.Id))
             {
-                if (IsQuickMatch)
+                if (IsQuickMatch && NetworkProtocol.CanJoin(serverDetail.ProtocolVersion))
                 {
                     IsQuickMatch = false;
-                    ServerManager.Instance.Connect(serverDetail.NetAdr.GetIP(), serverDetail.NetAdr.GetConnectionPort());
+                    ServerManager.Instance.Connect(serverDetail.NetAdr.GetIP(), serverDetail.NetAdr.GetConnectionPort(), serverDetail.ProtocolVersion);
                     return;
                 }
                 ServerItem createdItem = Instantiate(PrefabManager.Instance.serverPrefab, content);

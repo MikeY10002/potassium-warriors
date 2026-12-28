@@ -139,13 +139,17 @@ namespace Riptide
     public class MessageHandler : Attribute { public MessageHandler(ushort id, byte group) { } }
     public class Message
     {
+        private readonly System.Collections.Generic.Queue<int> ints = new();
+        public int UnreadLength => ints.Count * sizeof(int);
+        public static Message Create() => new Message();
+        public int GetInt() => ints.Dequeue();
         public static Message Create(MessageSendMode mode, ushort id) => new Message();
         public uint GetUInt() => 10;
         public UnityEngine.Vector3 GetVector3() => new UnityEngine.Vector3();
         public void Add(ushort value) { }
         public void Add(uint value) { }
         public void Add(UnityEngine.Vector3 value) { }
-        public void AddInt(int value) { }
+        public Message AddInt(int value) { ints.Enqueue(value); return this; }
     }
 }
 namespace Multiplayer

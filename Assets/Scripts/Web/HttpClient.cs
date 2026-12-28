@@ -30,12 +30,12 @@ namespace Web
             }
         }
 
-        public static async Task<string> GetText(string endpoint, bool debug = false)
+        public static async Task<string> GetText(string endpoint, bool debug = false, bool optional = false)
         {
             try
             {
                 using var request = CreateRequest(endpoint);
-                if (!await SendAsync(request)) return null;
+                if (!await SendAsync(request, optional)) return null;
 
                 string text = request.downloadHandler.text;
                 if (debug) Debug.Log(text);
@@ -43,7 +43,8 @@ namespace Web
             }
             catch (Exception e)
             {
-                Debug.LogError($"GET request failed: {e.Message}");
+                if (optional) Debug.LogWarning($"Optional GET request failed: {e.Message}");
+                else Debug.LogError($"GET request failed: {e.Message}");
                 return null;
             }
         }
@@ -62,12 +63,14 @@ namespace Web
             }
         }
 
-        private static async Task<bool> SendAsync(UnityWebRequest request)
+        private static async Task<bool> SendAsync(UnityWebRequest request, bool optional = false)
         {
             request.SendWebRequest();
             while (!request.isDone) await Task.Delay(10);
             if (request.result == UnityWebRequest.Result.Success) return true;
-            Debug.LogError($"HTTP request failed ({request.responseCode}): {request.error}");
+            string failure = $"HTTP request failed ({request.responseCode}): {request.error}";
+            if (optional) Debug.LogWarning(failure);
+            else Debug.LogError(failure);
             return false;
         }
 
