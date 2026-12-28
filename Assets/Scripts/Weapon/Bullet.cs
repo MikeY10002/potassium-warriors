@@ -35,7 +35,6 @@ public class Bullet : MonoBehaviour, IPooledObject
 
 
     public bool isLocal = true;
-    private Vector3 dir;
 
     private TrailRenderer _renderer;
 
@@ -49,9 +48,7 @@ public class Bullet : MonoBehaviour, IPooledObject
     public void Initialization(Vector3 dir, float bulletSpeed, int damage, LayerMask layerMask, bool local,
         bool useGravity, bool enableSmokeTrail = false)
     {
-        hited = false;
         speed = bulletSpeed;
-        this.dir = dir;
         selfTrans.rotation = Quaternion.LookRotation(dir);
         isLocal = local;
 
@@ -90,15 +87,13 @@ public class Bullet : MonoBehaviour, IPooledObject
 
     }
 
-    private bool hited;
     List<Enemy> enemies = new();
     List<ClientPlayer> clients = new();
     List<ShootingTarget> shootingTarget = new();
     List<ShootingTarget2> shootingTarget2 = new();
     private Collider[] colliders = new Collider[80];
-    private void OnHit(Vector3 point, Vector3 normal, Collider hit, bool wall)
+    private void OnHit(Vector3 point, Vector3 normal, Collider hit)
     {
-        if (hited) return;
         Rigidbody rb = hit.GetComponent<Rigidbody>();
 
         ShootingTarget target;
@@ -161,7 +156,6 @@ public class Bullet : MonoBehaviour, IPooledObject
                 }
                 break;
             case BulletType.Explosive:
-                if (wall) break;
                 if (GameManager.Instance.setting.spawnParticle) Instantiate(PrefabManager.Instance.GetPrefab("ExplosionParticle"), point + Vector3.up, Quaternion.LookRotation(normal));
                 AudioManager.Instance.SoundEffect3D("Explosion", point, 1f, 20f);
                 int cnt = Physics.OverlapSphereNonAlloc(point, 18f, colliders);
@@ -252,27 +246,11 @@ public class Bullet : MonoBehaviour, IPooledObject
 
 
     public float penetrationAmount = 15;
-    private RaycastHit[] hits = new RaycastHit[20];
     private void OnCollisionEnter(Collision other)
     {
-        if (hited || !initialized) return;
-        //if (other.collider.gameObject.layer == LayerMask.NameToLayer("Weapon")) return;
-
-        OnHit(other.contacts[0].point, other.contacts[0].normal, other.collider, false);
-        hits = new RaycastHit[20];
-        int cnt = Physics.RaycastNonAlloc(other.contacts[0].point + dir * penetrationAmount, -dir, hits, penetrationAmount);
-        return;
-        if (cnt > 0)
-        {
-            for (int i = 0; i < cnt; i++)
-            {
-                RaycastHit hitInfo = hits[i];
-                if (hitInfo.collider == other.collider) continue;
-                OnHit(hitInfo.point, hitInfo.normal, hitInfo.collider, true);
-            }
-            // Debug.DrawLine(other.contacts[0].point+dir*penetrationAmount,other.contacts[0].point ,Color.green,10f);
-        }
-        hited = true;
+        if (!initialized) return;
+        var contact = other.GetContact(0);
+        OnHit(contact.point, contact.normal, other.collider);
     }
 
     public void OnObjectSpawn()

@@ -43,7 +43,6 @@ namespace Demo.Entity
 
         #region Interpolation
 
-        private float _movementThreshold = 0.2f;
 
         private Vector3 _to;
 

@@ -125,25 +125,6 @@ namespace Multiplayer.Entity.Server
             ushort id = message.GetUShort();
             if (list.TryGetValue(id, out var serverPickable))
             {
-                switch (serverPickable.pickableType)
-                {
-                    case PickableType.Weapon:
-                        if (ServerPlayer.list.TryGetValue(fromClient, out var serverPlayer))
-                        {
-                            // short[] w = serverPlayer.Weapons;
-                            // w[serverPlayer.CurrentWeaponIndex] =(short)serverPickable.objectIndex;
-                            //
-                            // serverPlayer.ProcessWeapon(w);
-                            //
-                            // Message msg = Message.Create(MessageSendMode.Reliable,(ushort) ServerToClientId.PickupWeapon);
-                            // msg.Add(fromClient);
-                            // msg.Add(serverPlayer.CurrentWeaponIndex);
-                            // msg.Add(serverPickable.objectIndex);
-                            // NetworkServerManager.Instance.Server.SendToAll(msg);
-                        }
-                        break;
-                }
-
                 Destroy(serverPickable.gameObject);
             }
         }

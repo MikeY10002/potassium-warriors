@@ -333,8 +333,7 @@ namespace Multiplayer.Entity.Client
                     ? Color.white
                     : Color.red;
 
-                if (!NetworkManager.Instance.IsTeamMode()) player.setNameCorrectly = true;
-                else
+                if (NetworkManager.Instance.IsTeamMode())
                 {
                     player.StartCoroutine(player.SetNameCorrectly());
                 }
@@ -620,19 +619,6 @@ namespace Multiplayer.Entity.Client
                 {
                     AudioManager.Instance.SoundEffect3DPitch("weapon_bought", player.transform.position, .4f);
                 }
-            }
-        }
-        [MessageHandler((ushort)ServerToClientId.PickupWeapon, NetworkManager.PlayerHostedDemoMessageHandlerGroupId)]
-        private static void PickupWeapon(Message message)
-        {
-            ushort id = message.GetUShort();
-            int weaponIndex = message.GetInt();
-            if (list.TryGetValue(id, out var player) && !player.playerState.IsInfected && !player.specting)
-            {
-                string weapon = message.GetString();
-
-                // ushort[] weaponIndexs = message.GetUShorts();
-                player.PickupWeapon(weapon, weaponIndex, player.playerState.CosmeticIndex.weaponIndex);
             }
         }
         public GameObject fire;
@@ -2026,87 +2012,6 @@ namespace Multiplayer.Entity.Client
 
             playerState.WeaponManager.UpdateWeapons(weaponNames, weaponIndex, weaponIndexs);
         }
-        void PickupWeapon(string weaponNames, int weaponIndex, ushort[] weaponIndexs)
-        {
-            // if (IsLocal)
-            // {
-            //     if (_weaponManager.currentWeapon)
-            //     {
-            //         _weaponManager.currentWeapon.DeSelect();
-            //     }
-            //     _weaponManager.currentWeapon = null;
-            //
-            //     _gameUi.weaponUis[weaponIndex].NotDisplay();
-            // }
-            //
-            // var i = -1;
-            // foreach (var firearm in weapons)
-            // {
-            //     ++i;
-            //     if (firearm.skins.Count > 1)
-            //     {
-            //         for (int j = 0; j < firearm.skins.Count; j++)
-            //         {
-            //             firearm.skins[j].SetActive(false);
-            //         }
-            //     }
-            //
-            //     if (i < weaponIndexs.Length)
-            //     {
-            //         int a = weaponIndexs[i] >= firearm.skins.Count ? 0 : weaponIndexs[i];
-            //         firearm.skins[a].SetActive(true);
-            //     }
-            //
-            //     if (firearm.name == weaponNames)
-            //     {
-            //         if (IsLocal)
-            //         {
-            //             Firearms f = firearm.gameObject.GetComponent<Firearms>();
-            //             switch (weaponIndex)
-            //             {
-            //                 case 0:
-            //                     _weaponManager.mainWeapon = f;
-            //                     break;
-            //                 case 1:
-            //                     _weaponManager.secondaryWeapon = f;
-            //                     break;
-            //                 case 2:
-            //                     _weaponManager.thirdWeapon = f;
-            //                     break;
-            //             }
-            //             _gameUi.weaponUis[weaponIndex].SetText(UIManager.IsItChinese()? NetworkManager.Instance.GetWeaponChineseName(firearm.name) : firearm.name);
-            //             _gameUi.weaponUis[weaponIndex].SetTexture(NetworkManager.Instance.GetWeaponTexture(firearm.name));
-            //             _gameUi.weaponUis[weaponIndex].DeSelect();
-            //             _gameUi.weaponUis[weaponIndex].Display();
-            //         }
-            //
-            //         weapon[weaponIndex] = firearm;
-            //         break;
-            //     }
-            // }
-            //
-            // if (weaponIndex > 2) weaponIndex = 0;
-            // currentWeapon = weapon[weaponIndex];
-            //
-            // if (currentWeapon != null  && currentWeapon.gameObject!=null)
-            // {
-            //     currentWeapon.gameObject.SetActive(true);
-            //     if (IsLocal)
-            //     {
-            //         _weaponManager.CurrentWeaponIndex = weaponIndex;
-            //         _gameUi.weaponUis[weaponIndex].Select();
-            //     }
-            //     else
-            //     {
-            //         leftHandTarget.parent = currentWeapon.leftHand;
-            //         rightHandTarget.parent = currentWeapon.rightHand;
-            //         foreach (var ik in iks)
-            //         {
-            //             ik.enabled=true;
-            //         }
-            //     }
-            // }
-        }
         private void FixedUpdate()
         {
             if (!IsLocal && !Dead)
@@ -2115,7 +2020,6 @@ namespace Multiplayer.Entity.Client
             }
         }
 
-        private bool setNameCorrectly = false;
 
         [SerializeField] private Interpolator interpolator;
         private void Update()
@@ -2186,13 +2090,6 @@ namespace Multiplayer.Entity.Client
 
         private bool Grounded { get; set; }
         private bool Crouch { get; set; }
-        // public void SendInput(Vector2 vel,float xRot)
-        // {
-        //     Message message= Message.Create(MessageSendMode.Unreliable,(ushort)ClientToServerId.PlayerInput);
-        //     NetworkManager.Instance.SendByte += message.WrittenLength;
-        //     NetworkManager.Instance.Client.Send(message);
-        // }
-
         [SerializeField] public CapsuleCollider col;
         public static readonly int Speaking = Animator.StringToHash("Speaking");
 

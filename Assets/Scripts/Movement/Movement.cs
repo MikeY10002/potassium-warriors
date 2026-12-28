@@ -65,6 +65,7 @@ namespace Movement
         [Header("Dash")]
         private bool canDash = true;
         public float dashForce = 75f, dashDuration = 0.1f;
+        private float _knifeDashUntil;
 
         public float minDisHead = 2f;
         private float _distance;
@@ -120,6 +121,7 @@ namespace Movement
 
         public void MyOnDisable()
         {
+            _knifeDashUntil = 0f;
             GameManager.InputManager.Player.Jump.started -= StartJump;
             GameManager.InputManager.Player.Jump.canceled -= StopJump;
 
@@ -270,7 +272,8 @@ namespace Movement
         }
         private void CounterMovement(float x, float y, Vector2 mag)
         {
-            if (!grounded || jumping) return;
+            // Ground braking would otherwise erase the knife impulse after one physics tick.
+            if (!grounded || jumping || Time.time < _knifeDashUntil) return;
 
             //Slow down sliding
             if (crouching && Rb.velocity.magnitude > 15f)
@@ -773,6 +776,23 @@ namespace Movement
             PlayerMovement.currentPlayer.IsCrouching = crouching;
         }
         #region Dash
+
+        internal void KnifeDash(Vector3 aim)
+        {
+            if (!Rb || Rb.isKinematic || aim.sqrMagnitude < 0.001f) return;
+            Rb.velocity = KnifeDashVelocity(Rb.velocity, aim);
+            _knifeDashUntil = Time.time + 0.18f;
+        }
+
+        internal static Vector3 KnifeDashVelocity(Vector3 velocity, Vector3 aim)
+        {
+            const float boost = 36f;
+            const float speedLimit = 60f;
+            var direction = aim.normalized;
+            // Cancel opposing motion while retaining lateral speed for midair steering.
+            float opposing = Mathf.Min(0f, Vector3.Dot(velocity, direction));
+            return Vector3.ClampMagnitude(velocity + direction * (boost - opposing), speedLimit);
+        }
 
         void Dash(InputAction.CallbackContext ctx)
         {

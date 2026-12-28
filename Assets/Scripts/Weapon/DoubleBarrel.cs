@@ -8,9 +8,8 @@ namespace Weapon
         private float normalRate;
         public float rate = 20f;
 
-        protected override void Start()
+        private void Start()
         {
-            base.Start();
             normalRate = fireRate;
         }
 

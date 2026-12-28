@@ -144,6 +144,7 @@ public static class CheckKillcamVisuals
             throw new Exception("Missing post-shot movement");
         typeof(DeadCamera).GetField("_camera", flags).SetValue(replay, null);
         CheckModes(fixtures);
+        CheckKnifeDash();
         Object.DestroyImmediate(shooter);
         Object.DestroyImmediate(body);
         Object.DestroyImmediate(fixtures);
@@ -164,6 +165,35 @@ public static class CheckKillcamVisuals
         Object.DestroyImmediate(sample);
         ((IDisposable)feed).Dispose();
         CheckMapsAndAudio();
+    }
+
+    private static void CheckKnifeDash()
+    {
+        var body = new GameObject("Knife Flight movement check").AddComponent<Rigidbody>();
+        var motor = new Movement.Movement { Rb = body, grounded = true };
+        const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+        var dash = motor.GetType().GetMethod("KnifeDash", flags);
+        void Swing(Vector3 aim) => dash.Invoke(motor, new object[] { aim });
+        try
+        {
+            body.velocity = Vector3.left * 5f + Vector3.back * 12f;
+            Swing(Vector3.forward);
+            motor.GetType().GetMethod("CounterMovement", flags).Invoke(motor, new object[] { 0f, 0f, Vector2.zero });
+            if (body.velocity.z < 35f || Mathf.Abs(body.velocity.x + 5f) > 0.01f)
+                throw new Exception("Ground braking or opposing motion cancelled the knife dash");
+            motor.grounded = false;
+            Swing(Vector3.up);
+            if (body.velocity.y < 35f || body.velocity.z < 35f)
+                throw new Exception("Air dash lost momentum");
+            Swing(Vector3.up);
+            if (Mathf.Abs(body.velocity.magnitude - 60f) > 0.01f)
+                throw new Exception("Knife dash speed cap failed");
+            Debug.Log("Knife dash checks passed");
+        }
+        finally
+        {
+            Object.DestroyImmediate(body.gameObject);
+        }
     }
 
     private static void CheckModes(GameObject fixtures)

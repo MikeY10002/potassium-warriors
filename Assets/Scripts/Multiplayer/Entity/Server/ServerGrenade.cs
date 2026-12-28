@@ -76,14 +76,7 @@ namespace Multiplayer.Entity.Server
 
             rigidbody = GetComponent<Rigidbody>();
             _speed = forces[(int)type];
-            // if (type == ThrowObjectMenu.ThrowObjectType.Missile && target!=null)
-            // {
-            //     _transform.rotation = Quaternion.LookRotation(Vector3.up);
-            //     _targetRb = target.GetComponent<Rigidbody>();
-            //     rigidbody.velocity = transform.forward * _speed;
-            // }
             rigidbody.velocity = dir * _speed + Vector3.up * _speed / 2f * gra[(int)type];
-            // rigidbody.AddForce(dir*35f+Vector3.up*10f,ForceMode.Impulse);
             rigidbody.AddTorque(Vector3.right * 1000f, ForceMode.Impulse);
 
             Message msg = Message.Create(MessageSendMode.Reliable, (ushort)ServerToClientId.ThrowObj);
@@ -143,13 +136,7 @@ namespace Multiplayer.Entity.Server
             }
         }
 
-        private Vector3 _standardPrediction;
         private Transform _transform;
-        private float _maxDistancePredict = 100;
-        private float _minDistancePredict = 5;
-        private float _maxTimePrediction = 5;
-
-        private Rigidbody _targetRb;
 
         private void OnDestroy()
         {

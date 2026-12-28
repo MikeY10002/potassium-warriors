@@ -69,7 +69,6 @@ namespace Movement
 
         private Ray _raycast;
         private RaycastHit _hit;
-        private bool _isHit;
         private float _hitDistance;
 
         [SerializeField] private float focusSpeed = 8f;
@@ -252,11 +251,8 @@ namespace Movement
                 case EDoFMode.AutoFocus:
                     _raycast = new Ray(cameraTransform.position, cameraTransform.forward * 100);
 
-                    _isHit = false;
-
                     if (Physics.Raycast(_raycast, out _hit, 100f))
                     {
-                        _isHit = true;
                         _hitDistance = _hit.distance;
                     }
                     else
@@ -274,11 +270,8 @@ namespace Movement
                     var selfPosition = cameraTransform.position;
                     _raycast = new Ray(selfPosition, (TargetTransform.position - selfPosition).normalized * 100f);
 
-                    _isHit = false;
-
                     if (Physics.Raycast(_raycast, out _hit, 100f))
                     {
-                        _isHit = true;
                         _hitDistance = _hit.distance;
                     }
                     else
@@ -368,20 +361,6 @@ namespace Movement
                 }
             }
         }
-        // private void OnDrawGizmos()
-        // {
-        //     if (_isHit)
-        //     {
-        //         Gizmos.DrawSphere(_hit.point,0.1f);
-        //         
-        //         Debug.DrawRay(camera.position,camera.forward * _hitDistance);
-        //     }
-        //     else
-        //     {
-        //         Debug.DrawRay(camera.position,camera.forward * 100f);
-        //     }
-        // }
-
         public void StartSpect()
         {
             cameraTransform.position = Vector3.zero;

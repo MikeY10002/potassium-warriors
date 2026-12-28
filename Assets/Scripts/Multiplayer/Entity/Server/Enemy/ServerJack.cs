@@ -23,7 +23,6 @@ namespace Multiplayer.Entity.Server.Enemy
         [Header("Track")]
         private Transform target;
         [Range(0, 20f)] public float trackTime = 8f;
-        private float leftTimeToTrack;
         [Header("Melee")]
 
         [Range(0, 2f)] public float meleeWaitTime = 0.34f;
@@ -83,26 +82,14 @@ namespace Multiplayer.Entity.Server.Enemy
                         {
                             state = EJackState.Stop;
                             if (_coroutine != null) StopCoroutine(_coroutine);
-                            _coroutine = StartCoroutine(ChangeStateAndTarget(8, cols[0].transform, EJackState.Tracing));
-                            // leftTimeToTrack -= Time.fixedDeltaTime;
-                            // if (leftTimeToTrack <= 0)
-                            // {
-                            //     target = cols[0].transform;
-                            //     state = JackState.Tracing;
-                            //     leftTimeToTrack = trackTime;
+                            _coroutine = StartCoroutine(ChangeStateAndTarget(trackTime, cols[0].transform, EJackState.Tracing));
                         }
                     }
                     else
                     {
                         state = EJackState.Stop;
                         if (_coroutine != null) StopCoroutine(_coroutine);
-                        _coroutine = StartCoroutine(ChangeStateAndTarget(8, null, EJackState.Awake));
-                        // leftTimeToTrack -= Time.fixedDeltaTime;
-                        // if (leftTimeToTrack <= 0)
-                        // {
-                        //     target = null;
-                        //     state = JackState.Awake;
-                        // }
+                        _coroutine = StartCoroutine(ChangeStateAndTarget(trackTime, null, EJackState.Awake));
                     }
                 }
             }

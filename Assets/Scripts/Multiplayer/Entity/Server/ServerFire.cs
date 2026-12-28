@@ -9,7 +9,6 @@ namespace Multiplayer.Entity.Server
     {
         public ushort PlayerId { get; private set; } = 0;
 
-        private static ushort nextId = 0;
 
         public void Initialize(ushort playerId)
         {

@@ -293,7 +293,7 @@ namespace Movement
         {
             float multiplier = 1f;
 
-            float offsetX = 0, offsetY = 0;
+            float offsetX = 0;
 
             if (aimAssist)
             {

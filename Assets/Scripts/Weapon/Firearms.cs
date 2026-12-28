@@ -69,11 +69,6 @@ namespace Weapon
             currentAmmo = new SafeInt(maxAmmo);
         }
 
-        protected virtual void Start()
-        {
-            _multiplayerWeapon = GetComponent<MultiplayerWeapon>();
-        }
-
         private void OnEnable()
         {
             currentGunDragMultiplier = GameManager.Instance.setting.swayMultiplier;
@@ -89,20 +84,6 @@ namespace Weapon
         public bool isAiming;
         protected virtual void Update()
         {
-            // if (shooting)
-            // {
-            //     hotValuef += Time.deltaTime*hotValueFactor;
-            //     hotValuef = Mathf.Clamp(hotValuef, 0, recoil.Count-1);
-            //     hotValue = (int)hotValuef;
-            //     if (hotValue >= recoil.Count-1) hotValue = recoil.Count-1;
-            // }
-            // else
-            // {
-            //     hotValuef -= Time.deltaTime*hotValueFactor;
-            //     hotValuef = Mathf.Clamp(hotValuef, 0, recoil.Count-1);
-            //     hotValue = (int)hotValuef;
-            //     if (hotValue <= 0) hotValue = 0;
-            // }
             MovementBob();
             RecoilGun();
             SpeedBob();
@@ -164,13 +145,6 @@ namespace Weapon
 
             if (cnt > 0)
             {
-                // Message message = Message.Create(MessageSendMode.Unreliable,(ushort)ClientToServerId.Shoot);
-                //
-                // message.Add(bulletCount);
-                // message.Add(hits[0].point);
-                // NetworkManager.Instance.SendByte += message.WrittenLength;
-                //
-                // NetworkManager.Instance.Client.Send(message);
                 return;
             }
             cnt = Physics.SphereCastNonAlloc(PlayerCam.transform.position, 1,
@@ -249,7 +223,6 @@ namespace Weapon
             }
         }
 
-        private MultiplayerWeapon _multiplayerWeapon;
         [SerializeField] private float recoilX = -.1f, recoilY = .1f, recoilZ = .05f;
         private float force = 2f;
         public bool semiAuto = false;
@@ -289,8 +262,9 @@ namespace Weapon
             switch (weaponType)
             {
                 case WeaponType.Knife:
-                    if (NetworkManager.ClientGameMode == GameMode.KnifeFlight)
-                        WeaponManager.Instance.CurrentPlayer.rb.AddForce(-camera.forward * 1000f, ForceMode.Acceleration);
+                    if (NetworkManager.ClientGameMode == GameMode.KnifeFlight &&
+                        global::Movement.PlayerMovement.Instance.PlayerMovementValue is global::Movement.Movement motor)
+                        motor.KnifeDash(camera.forward);
                     Shoot();
 
                     KnifeShoot(false);

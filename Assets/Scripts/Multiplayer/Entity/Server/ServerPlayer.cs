@@ -1133,7 +1133,6 @@ namespace Multiplayer.Entity.Server
             NetworkServerManager.Instance.Server.SendToAll(message);
         }
 
-        private float takeHealthTimer = 0;
         void TakeHealth()
         {
             if (Health <= 0 || Health >= MaxHealth || Dead) return;
@@ -1435,7 +1434,6 @@ namespace Multiplayer.Entity.Server
                 }
 
             }
-            takeHealthTimer = 0;
             if (Health <= 0 && !Dead)
             {
                 Kill(attacker, headShot, wallbang, isAiming, weapon, damageType);

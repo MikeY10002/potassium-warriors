@@ -113,7 +113,7 @@ namespace Multiplayer
         PickablePos,
         PickableRot,
         PickableDestroy,
-        PickupWeapon,
+        PickupWeapon, // Reserved legacy ID. Active loadouts use GetWeapon.
         EndlessRefresh,
         EndlessWeaponStation,
         GrindCash,
