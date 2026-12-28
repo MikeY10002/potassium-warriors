@@ -590,7 +590,6 @@ namespace Manager
         }
 
         private SettingMenu _settingMenu;
-        private static bool loaded = false;
         public IEnumerator LoadSetting()
         {
             if (File.Exists(SaveSystem.GetPath("setting.json")))

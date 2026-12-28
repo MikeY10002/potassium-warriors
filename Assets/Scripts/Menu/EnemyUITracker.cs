@@ -9,7 +9,6 @@ namespace Menu
     {
         Vector2 localPoint;
         private Camera camera;
-        private bool init = false;
         private Transform cameraTransform;
         public Transform target;
 

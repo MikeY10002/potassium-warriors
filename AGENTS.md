@@ -12,6 +12,13 @@
 - Use UTF-8, LF, four spaces and braces on new lines for C# per `.editorconfig`. Keep Unity runtime code compatible with C# 9. Put editor tooling in an Editor folder or guard editor imports and calls with `#if UNITY_EDITOR`.
 - Prefer focused changes. Preserve serialized field names and UnityEvent methods or migrate their references. Search scenes and prefabs by script GUID from the script's `.meta`. Avoid unrelated reserialization or edits to generated files, vendored code, Library, Temp and build output.
 
+## Sync every change to GitHub
+
+1. Run `rtk git status -sb`, `rtk git remote -v` and `rtk git fetch origin`. Start new work on a topic branch from `origin/main`. Preserve any existing local edits.
+2. Check untracked files, Unity assets and matching `.meta` files. Stage intended paths explicitly, review `rtk git diff --cached --stat` and run `rtk git diff --cached --check`. Leave local credentials, builds, logs and caches out of Git.
+3. Commit the reviewed changes. Run `rtk git lfs fsck --objects HEAD` and `rtk git lfs status`. Push the topic branch with `rtk git push -u origin HEAD` and keep the LFS pre-push hook enabled.
+4. Verify `rtk git rev-parse HEAD` matches `rtk git ls-remote origin refs/heads/<topic>`. Check `rtk git status -sb` for missed files. Open or update a pull request targeting `main` and report its URL, checks and any unsynced files. Only MikeY10002 merges it. A local commit alone does not update GitHub.
+
 ## Where to change things
 
 Paths below are relative to `Assets/Scripts` unless they start at the project root.
@@ -39,7 +46,7 @@ Paths below are relative to `Assets/Scripts` unless they start at the project ro
 
 ## Verification
 
-- Use `-modesBuild` with `BuildLocalWindows.Build` to write `Builds/Windows-Modes`. Verify stack reset on death, joining mid-streak, downward knife launches, no guns after respawn and sniper zoom transitions on two updated clients.
+- Use `-modesBuild` with `BuildLocalWindows.Build` to write `Builds/Windows-Modes`. Verify stack reset on death, joining mid-streak, forward knife dashes on the ground, upward launches, chained air swings, no guns after respawn and sniper zoom transitions on two updated clients. `Movement.KnifeDash` applies the boost and delays ground braking.
 
 - For Kill Confirm pickups run Unity in batch mode with `-executeMethod CheckKillcamVisuals.CheckPickupEffects`. Both fireworks can be absent. Check that claiming and denying pickups remove the item even without effects. Use `-pickupBuild` with `BuildLocalWindows.Build` for `Builds/Windows-PickupFix`.
 

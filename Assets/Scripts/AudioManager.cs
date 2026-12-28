@@ -22,7 +22,6 @@ namespace Audio
 
         private float velFreq;
 
-        private float freqSpeed = 0.2f;
 
         public bool muted;
 

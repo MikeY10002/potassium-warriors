@@ -32,7 +32,7 @@ MonoBehaviour:
     m_Metadata:
       m_Items: []
   - m_Id: 281650810000000003
-    m_Localized: "Knives only. Swing to launch yourself backward. Aim down to fly up. Most kills wins."
+    m_Localized: "Knives only. Swing to dash where you aim. Look up to launch and chain swings in the air. Most kills wins."
     m_Metadata:
       m_Items: []
   - m_Id: 281650810000000004

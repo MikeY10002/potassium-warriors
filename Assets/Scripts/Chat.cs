@@ -23,7 +23,7 @@ public class Chat : MonoBehaviour
     public static Chat Instance;
     [SerializeField] CanvasGroup group;
 
-    private float desiredAlpha = 0, bgAlpha = 0;
+    private float desiredAlpha = 0;
 
 
     public ulong steamId;
@@ -121,7 +121,6 @@ public class Chat : MonoBehaviour
 
         CancelInvoke(nameof(NotDisplay));
         @group.blocksRaycasts = true;
-        bgAlpha = 0.7f;
         string text = SwearCheck(input.text);
 
         if (input.isFocused)

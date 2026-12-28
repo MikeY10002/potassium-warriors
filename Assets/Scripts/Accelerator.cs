@@ -11,7 +11,6 @@ public class Accelerator : MonoBehaviour
         mat = GetComponent<MeshRenderer>().material;
     }
 
-    private float desiredOffset = -1;
 
     public float speed = 2.5f, force = 60f;
     private void Update()
