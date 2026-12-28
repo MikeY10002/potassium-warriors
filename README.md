@@ -1,38 +1,68 @@
-<div align="center">
-    <img src="Assets/Artwork/Texture/AvataBS.png" width="80px" alt="bs logo">
+# Potassium Warriors · V2.0
 
-  [Project Setup] | [Contributing]
-</div>
+Potassium Warriors is a community fork of [Banana Shooter](https://github.com/Squalive/banana-shooter). Our goal is to add features we like while preserving the quirkiness of the original game.
 
-[Project Setup]: docs/project-setup.md
-[Contributing]: CONTRIBUTING.md
+**[Play on Windows](#play-on-windows)** · [Build the EXE](#build-the-exe) · [Test a pull request](#test-a-pull-request) · [Deutsch](README.de.md)
 
-[![en](https://img.shields.io/badge/lang-en-red.svg)](./README.md)
-[![de](https://img.shields.io/badge/lang-de-yellow.svg)](./README.de.md)
+## Play on Windows
 
-# Banana Shooter
-[Banana Shooter](https://store.steampowered.com/app/1949740/Banana_Shooter/) is a fast paced first person shooter game where you move and shoot the bad guys.
+**Already have the Windows build?** Extract the ZIP, open Steam, then double-click **`BananaShooter2.exe`** in the extracted folder. You can play a built copy without installing Unity.
 
-![hero](docs/images/hero.jpg)
+1. Sign in to Steam and add the free [Banana Shooter](https://store.steampowered.com/app/1949740/Banana_Shooter/) to your library. Leave Steam running and close the original game.
+2. Right-click the Windows build ZIP and select **Extract All**. Keep the EXE together with `BananaShooter2_Data`, `MonoBleedingEdge`, `UnityPlayer.dll` and `steam_appid.txt`.
+3. Launch **`BananaShooter2.exe`**. The Steam **Play** button launches the original game. To play with friends, everyone should launch the same fork build before accepting an invite.
 
-This repo is for those who are curious about the **Behind the scenes**, and is also for people to make derivative work if wanted.
+**Can't find the EXE?** GitHub's **Code → Download ZIP** contains source files. Check [Potassium Warriors releases](https://github.com/MikeY10002/potassium-warriors/releases) for a Windows build. If none is listed, [build it locally](#build-the-exe).
 
-Side node: this project does not hold a good standard at best practices when using Unity, please dont follow what I have done here!
+![Banana Shooter gameplay](docs/images/hero.jpg)
 
-# Run the game
+## What's in the fork?
 
-Official builds are distributed on Steam, just go to Steam and play it, do not easily trust third party downloaders.
+- **Juggernaut** gives you 25 extra current and maximum HP per kill until you die.
+- **Knife Flight** lets you chain knife swings in midair. No guns, just knives.
+- **Killcam** lets you switch between first and third person with **F7**. Press **F8** to save a silent clip in `Videos/BananaShooter2`.
 
-# Seeing it in the Editor
+## Build the EXE
 
-See [Project Setup] for more details
+Install [Git](https://git-scm.com/), [Git LFS](https://git-lfs.com/), Unity Hub and **Unity 2021.3.45f2** with Windows build support. Clone the fork once in PowerShell.
 
-# Contributing
+```powershell
+git lfs install
+git clone https://github.com/MikeY10002/potassium-warriors.git
+cd potassium-warriors
+git lfs pull
+```
 
-If you would like to contribute to this project, see [Contributing] for more details.
+1. In Unity Hub, add the project folder containing `Assets`, `Packages` and `ProjectSettings`. Open it with **2021.3.45f2** and let the import finish.
+2. In the Unity Editor menu, select **Build → Local Windows (Mono)**.
+3. Open **`Builds/Windows/BananaShooter2.exe`** with Steam running. To move the build, copy the entire `Builds/Windows` folder.
 
-If you want to report bugs, or request new features, see [Issues](https://github.com/Squalive/banana-shooter/issues)
+For a quick test in Unity, open `Assets/Scenes/LoadScene.unity` and press **Play**. Starting on a map skips initialization. See [project setup](docs/project-setup.md) for more details.
 
-# Licensing
+## Test a pull request
 
-See [License](LICENSE.md) for more details.
+Review **Files changed** and **Checks** on GitHub before running code. Unity can execute editor scripts during import. Only open code you trust. A separate folder keeps your current checkout intact but does not isolate code from your computer.
+
+From your existing clone, replace `1` with the PR number. These commands check out the proposed commit into a separate folder without merging it.
+
+```powershell
+$pr = 1
+git fetch origin "pull/$pr/head"
+$commit = git rev-parse --short FETCH_HEAD
+git worktree add --detach "../potassium-pr-$pr-$commit" FETCH_HEAD
+cd "../potassium-pr-$pr-$commit"
+git lfs pull
+git rev-parse --short HEAD
+```
+
+Compare the printed commit with the latest commit on the PR. Open **that new folder** in Unity Hub, start from `LoadScene` and try the changed feature. For multiplayer, build both clients from that same commit. For a documentation change, use GitHub's rendered preview instead.
+
+If the author pushes new commits, repeat the steps from your original clone. Each revision gets its own folder. When you're done, close Unity and run `git worktree list` from your original clone. You can remove a clean test checkout with `git worktree remove <test-folder>` after saving any work you want to keep.
+
+See [GitHub's local PR guide](https://docs.github.com/en/pull-requests/how-tos/review-pull-requests/checking-out-pull-requests-locally) for more details.
+
+## Contribute
+
+Read the [contributor guide](CONTRIBUTING.md). Push your changes to a topic branch and open a [pull request](https://github.com/MikeY10002/potassium-warriors/pulls) against `main` for MikeY10002 to review and merge.
+
+[MIT license](LICENSE.md) · [Original Banana Shooter project](https://github.com/Squalive/banana-shooter)
