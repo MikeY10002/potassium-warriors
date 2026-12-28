@@ -1,6 +1,6 @@
 # Potassium Warriors · V2.0
 
-Potassium Warriors is a community fork of [Banana Shooter](https://github.com/Squalive/banana-shooter). Our goal is to add features we like while preserving the quirkiness of the original game.
+Potassium Warriors is a personal fork of [Banana Shooter](https://github.com/Squalive/banana-shooter). Our goal is to add features we like while preserving the quirkiness of the original game.
 
 **[Play on Windows](#play-on-windows)** · [Build the EXE](#build-the-exe) · [Test a pull request](#test-a-pull-request) · [Deutsch](README.de.md)
 
