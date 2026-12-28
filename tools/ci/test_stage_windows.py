@@ -19,19 +19,21 @@ class WindowsPackageTests(unittest.TestCase):
             file.write_bytes(b"MZtest")
         (self.player / "steam_appid.txt").write_text("1949740\n")
         (self.root / "LICENSE.md").write_text("License")
+        (self.root / "docs").mkdir()
+        (self.root / "docs/soundtrack.txt").write_text("Music guide")
 
     def package(self):
         stage(self.root, "Builds/Windows", self.output, "a" * 40)
 
     def test_layout_and_exclusions(self):
-        for path in ("demos/local.dem", "unrelated.txt", "BananaShooter2_Data/maps/test.map",
+        for path in ("demos/local.dem", "Music/BananaMenu.mp3", "unrelated.txt", "BananaShooter2_Data/maps/test.map",
                      "BananaShooter2_Data/Managed/test.pdb", "BananaShooter2_Data/SteamWorkshopTemp/item"):
             file = self.player / path
             file.parent.mkdir(parents=True, exist_ok=True)
             file.write_text("excluded")
         self.package()
         files = {f.relative_to(self.output).as_posix() for f in self.output.rglob("*") if f.is_file()}
-        self.assertEqual(files, set(REQUIRED) | {"LICENSE.md", "READ ME.txt"})
+        self.assertEqual(files, set(REQUIRED) | {"LICENSE.md", "READ ME.txt", "Music/README.txt"})
         self.assertIn("a" * 40, (self.output / "READ ME.txt").read_text())
 
     def test_missing_file(self):

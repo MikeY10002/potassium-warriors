@@ -14,6 +14,8 @@ Potassium Warriors is a personal fork of [Banana Shooter](https://github.com/Squ
 
 **Can't find the EXE?** GitHub's **Code → Download ZIP** contains source files. Check [Potassium Warriors releases](https://github.com/MikeY10002/potassium-warriors/releases) for a Windows build. If none is listed, [build it locally](#build-the-exe).
 
+**Music** — The bundled soundtrack files are silent. Put your own audio in `Music` beside the EXE, then restart the game. Start with `Music/BananaMenu.mp3` for the default menu. See the [full list of filenames](docs/soundtrack.txt) for both music boxes, the round ending and the radio.
+
 ![Banana Shooter gameplay](docs/images/hero.jpg)
 
 ## What's in the fork?

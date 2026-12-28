@@ -55,6 +55,11 @@ MonoBehaviour:
     m_ReadOnly: 0
     m_SerializedLabels: []
     FlaggedDuringContentUpdateRestriction: 0
+  - m_GUID: c857915c3c87fbb41a9b59cada4eb166
+    m_Address: Assets/Artwork/Audio/Music/NotFunny/Cheeki breeki dawke.wav
+    m_ReadOnly: 0
+    m_SerializedLabels: []
+    FlaggedDuringContentUpdateRestriction: 0
   - m_GUID: e3d6ee66b6cc6e543be592d9a8f4a1b0
     m_Address: Assets/Artwork/Audio/WinningSound/Banana_man_BGM_.mp3
     m_ReadOnly: 0

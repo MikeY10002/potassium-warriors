@@ -1,0 +1,29 @@
+Potassium Warriors music
+
+Put your own audio files in the Music folder beside BananaShooter2.exe.
+For Unity Play Mode, use Music beside Assets. Restart the game after copying.
+Use the names below with .wav, .ogg (Vorbis) or .mp3, in that order of preference.
+Keep the real file extension. For example, use BananaMenu.mp3 or BananaMenu.wav.
+
+Default menu (random)
+    BananaMenu
+    Zolash
+
+Second music box menu (random)
+    cyberpunk
+    Cheeki breeki dawke
+
+End of round (both music boxes)
+    Banana_man_BGM_
+
+Radio (in order)
+    Speed way
+    3rd
+    test music
+    Ready to die
+    bite me
+    banana shooter
+
+Each playlist skips missing files if you supply at least one song for it.
+The bundled tracks are silent. The radio is separate from the menu and end-of-round music.
+Keep a copy of your Music folder when switching builds. Personal tracks stay local.
