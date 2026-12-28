@@ -1,0 +1,143 @@
+name: Windows playtest
+
+on:
+  workflow_run:
+    workflows: ["Regression tests"]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: "Open PR number, or leave blank for main"
+        required: false
+        type: string
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  resolve:
+    if: >-
+      github.repository == 'MikeY10002/potassium-warriors' &&
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'workflow_dispatch' ||
+        (github.event.workflow_run.event == 'pull_request' &&
+         github.event.workflow_run.conclusion == 'success'))
+    runs-on: ubuntu-latest
+    outputs:
+      sha: ${{ steps.target.outputs.sha }}
+      label: ${{ steps.target.outputs.label }}
+    steps:
+      - name: Identify the exact commit before requesting approval
+        id: target
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REQUESTED_PR: ${{ inputs.pr }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          number="$REQUESTED_PR"
+          if [[ "$GITHUB_EVENT_NAME" == workflow_run ]]; then
+            number=$(jq -r '.workflow_run.pull_requests[0].number // empty' "$GITHUB_EVENT_PATH")
+            if [[ -z "$number" ]]; then
+              echo "::notice::No associated PR. Use Run workflow on main with the reviewed PR number."
+              exit 0
+            fi
+          fi
+          if [[ -n "$number" ]]; then
+            [[ "$number" =~ ^[1-9][0-9]*$ ]] || exit 1
+            pr=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$number")
+            if ! jq -e '.state == "open" and .base.ref == "main"' <<< "$pr" >/dev/null; then
+              echo "::notice::The PR is closed or targets another branch."
+              exit 0
+            fi
+            sha=$(jq -r .head.sha <<< "$pr")
+            if [[ "$GITHUB_EVENT_NAME" == workflow_run ]]; then
+              tested=$(jq -r .workflow_run.head_sha "$GITHUB_EVENT_PATH")
+              if [[ "$tested" != "$sha" ]]; then
+                echo "::notice::Superseded by a newer revision."
+                exit 0
+              fi
+            fi
+            label="PR-$number"
+          else
+            sha="$GITHUB_SHA"
+            label=main
+          fi
+          [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || exit 1
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "label=$label" >> "$GITHUB_OUTPUT"
+          echo "Review [$label at $sha]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/commit/$sha) before granting Unity credentials." >> "$GITHUB_STEP_SUMMARY"
+
+  windows:
+    needs: resolve
+    if: needs.resolve.outputs.sha != ''
+    name: Build ${{ needs.resolve.outputs.label }} at ${{ needs.resolve.outputs.sha }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    environment: unity-pr-builds
+    concurrency:
+      group: windows-playtest-${{ needs.resolve.outputs.label }}
+      cancel-in-progress: true
+    permissions:
+      contents: read
+    steps:
+      - name: Check Unity environment configuration
+        shell: bash
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+        run: |
+          if [[ -z "$UNITY_LICENSE" || -z "$UNITY_EMAIL" || -z "$UNITY_PASSWORD" ]]; then
+            echo "::error::Configure Unity Personal secrets in the unity-pr-builds environment. See docs/windows-playtests.md."
+            exit 1
+          fi
+      - name: Load the packaging tool from the trusted workflow revision
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.sha }}
+          path: trusted
+          sparse-checkout: tools/ci
+          persist-credentials: false
+      - name: Check out the approved source including LFS assets
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ needs.resolve.outputs.sha }}
+          path: game
+          lfs: true
+          persist-credentials: false
+      - name: Check revision and LFS integrity
+        working-directory: game
+        env:
+          EXPECTED: ${{ needs.resolve.outputs.sha }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          git lfs fsck --objects HEAD
+          test ! -e Builds/Windows
+      - name: Build the Windows x64 Mono player
+        uses: game-ci/unity-builder@4423ee75828dff56037d1d1cfdac6b68e3a6ba00 # v4
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+        with:
+          projectPath: game
+          unityVersion: 2021.3.45f2
+          targetPlatform: StandaloneWindows64
+          customImage: unityci/editor:ubuntu-2021.3.45f2-windows-mono-3.2.2
+          buildMethod: BuildLocalWindows.Build
+          versioning: None
+          runAsHostUser: true
+      - name: Verify and stage the playable files
+        env:
+          REVISION: ${{ needs.resolve.outputs.sha }}
+        run: python3 trusted/tools/ci/stage_windows.py game "$RUNNER_TEMP/player" "$REVISION"
+      - name: Upload a Windows test ZIP
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: Potassium-Warriors-Windows-${{ needs.resolve.outputs.label }}-${{ needs.resolve.outputs.sha }}
+          path: ${{ runner.temp }}/player/
+          retention-days: 7
+          compression-level: 1
+          if-no-files-found: error

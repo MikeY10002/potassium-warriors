@@ -97,7 +97,7 @@ public static class CheckKillcamVisuals
             hands.Length != 2 || hands.Any(h => !h.enabled) || shooter.GetComponentsInChildren<Collider>().Any(c => c.enabled))
             throw new Exception("Invalid replay rifle or hands");
         Debug.Log($"Replay gun: {rifle.name}, tip {rifle.tip.position}, shooter {shooter.transform.position}, victim {body.transform.position}");
-        camera.cullingMask = 1440677567 & ~LayerMask.GetMask("ClientPlayer","HitPlayer","RagDoll","Teamer");
+        camera.cullingMask = 1440677567 & ~LayerMask.GetMask("ClientPlayer", "HitPlayer", "RagDoll", "Teamer");
         camera.clearFlags = CameraClearFlags.SolidColor;
         camera.backgroundColor = Color.gray;
         var light = new GameObject("Key").AddComponent<Light>();
