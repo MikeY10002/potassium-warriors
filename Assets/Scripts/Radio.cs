@@ -1,11 +1,8 @@
-
-using System;
 using System.Collections.Generic;
 using TMPro;
 using UnityEngine;
 using UnityEngine.AddressableAssets;
 using UnityEngine.Localization.Components;
-using UnityEngine.ResourceManagement.AsyncOperations;
 
 public class Radio : MonoBehaviour
 {
@@ -55,7 +52,7 @@ public class Radio : MonoBehaviour
 
     [SerializeField] private AssetReference[] musicAssets;
 
-    private AssetReference _loadedAsset;
+    private readonly Soundtrack _soundtrack = new Soundtrack();
 
     private int _currentIndex = 0;
 
@@ -65,41 +62,31 @@ public class Radio : MonoBehaviour
         if (_currentIndex >= musicAssets.Length) _currentIndex = 0;
         else if (_currentIndex < 0) _currentIndex = musicAssets.Length - 1;
 
-        PlayMusic();
+        PlayMusic(index < 0 ? -1 : 1);
     }
 
-    void PlayMusic()
+    void PlayMusic(int step = 1)
     {
         Release();
-        _loadedAsset = musicAssets[_currentIndex];
-
-        var asyncOperation = _loadedAsset.LoadAssetAsync<AudioClip>();
-
-        asyncOperation.Completed += (handle) =>
+        _currentIndex = Soundtrack.SelectTrack(musicAssets, _currentIndex, step);
+        StartCoroutine(_soundtrack.Load(musicAssets[_currentIndex], clip =>
         {
-            if (handle.Status == AsyncOperationStatus.Succeeded)
-            {
-                var clip = handle.Result;
-                source.clip = clip;
-
-                playingText.SetEntry("playing");
-                playingText.StringReference.Arguments[0] = clip.name;
-                playingText.RefreshString();
-
-                source.Play();
-
-            }
-        };
-
-
+            source.clip = clip;
+            playingText.SetEntry("playing");
+            playingText.StringReference.Arguments[0] = clip.name;
+            playingText.RefreshString();
+            source.Play();
+        }));
     }
 
     void Release()
     {
-        if (_loadedAsset != null)
+        if (source)
         {
-            _loadedAsset.ReleaseAsset();
+            source.Stop();
+            source.clip = null;
         }
+        _soundtrack.Release();
     }
 
     void Close()

@@ -55,6 +55,8 @@ def stage(project, build, output, revision, reused=False):
     if (output / "steam_appid.txt").read_text(encoding="utf-8-sig").strip() != "1949740":
         raise ValueError("Unexpected Steam App ID")
     copy(project / "LICENSE.md", "LICENSE.md")
+    if not reused:
+        copy(project / "docs/soundtrack.txt", "Music/README.txt")
     for directory in ("Assets", "Library/PackageCache"):
         for source in (project / directory).rglob("*"):
             name = source.name.lower()

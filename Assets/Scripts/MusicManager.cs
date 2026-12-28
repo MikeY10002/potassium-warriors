@@ -1,11 +1,9 @@
-
 using System;
 using Audio;
 using Manager;
 using UnityEngine;
 using UnityEngine.AddressableAssets;
 using UnityEngine.Audio;
-using UnityEngine.ResourceManagement.AsyncOperations;
 using Random = UnityEngine.Random;
 
 public class MusicManager : MonoBehaviour
@@ -33,9 +31,7 @@ public class MusicManager : MonoBehaviour
 
     private AudioSource _source;
 
-    private AudioClip _loadedMusic;
-
-    private AssetReference _loadedAsset;
+    private readonly Soundtrack _soundtrack = new Soundtrack();
 
     public MusicType music = MusicType.None;
 
@@ -75,62 +71,45 @@ public class MusicManager : MonoBehaviour
 
         Stop();
 
+        if (type == MusicType.None) return;
         var musicBox = musicBoxes[InventoryManager.Instance.cosmeticIndex.musicBoxIndex];
-
-        AsyncOperationHandle<AudioClip> operationHandle;
-        switch (music)
+        var track = musicBox.winningMusicAsset;
+        if (type == MusicType.MainMenu)
         {
-            case MusicType.None:
-                break;
-            case MusicType.MainMenu:
-
-                _loadedAsset = musicBox.mainMenuMusicAsset[Random.Range(0, musicBox.mainMenuMusicAsset.Length)];
-
-                operationHandle = _loadedAsset.LoadAssetAsync<AudioClip>();
-
-                operationHandle.Completed += handle =>
-                {
-                    if (handle.Status == AsyncOperationStatus.Succeeded)
-                    {
-                        _loadedMusic = handle.Result;
-                        _source.clip = _loadedMusic;
-                        _desiredVolume = 1f;
-                        _source.PlayDelayed(1f);
-                        Invoke(nameof(Play), 1f);
-                    }
-                };
-                AudioSpectrum.Running = true;
-
-                break;
-            case MusicType.WinningMusic:
-                _loadedAsset = musicBox.winningMusicAsset;
-
-                operationHandle = _loadedAsset.LoadAssetAsync<AudioClip>();
-
-                operationHandle.Completed += handle =>
-                {
-                    if (handle.Status == AsyncOperationStatus.Succeeded)
-                    {
-                        _loadedMusic = handle.Result;
-                        _source.clip = _loadedMusic;
-                        _desiredVolume = 1f;
-                        _source.Play();
-                        Play();
-                    }
-                };
-                break;
+            var menu = musicBox.mainMenuMusicAsset;
+            track = menu[Soundtrack.SelectTrack(menu, Random.Range(0, menu.Length), 1)];
+            AudioSpectrum.Running = true;
         }
+
+        StartCoroutine(_soundtrack.Load(track, clip =>
+        {
+            _source.clip = clip;
+            _desiredVolume = 1f;
+            if (type == MusicType.MainMenu)
+            {
+                _source.PlayDelayed(1f);
+                Invoke(nameof(Play), 1f);
+            }
+            else
+            {
+                _source.Play();
+                Play();
+            }
+        }));
+    }
+
+    private void OnDestroy()
+    {
+        _soundtrack.Release();
     }
 
     private void Stop()
     {
+        CancelInvoke(nameof(Play));
         _playing = false;
-        if (_loadedAsset != null)
-        {
-            _loadedAsset.ReleaseAsset();
-            _loadedAsset = null;
-        }
-        _loadedMusic = null;
+        _source.Stop();
+        _source.clip = null;
+        _soundtrack.Release();
         _desiredVolume = 0;
         AudioSpectrum.Running = false;
     }

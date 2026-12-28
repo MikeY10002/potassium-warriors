@@ -123,3 +123,4 @@ InitTestScene*.unity*
 
 !/tools/verification/RegressionTests.csproj
 /tools/verification/.build/
+/Music/
