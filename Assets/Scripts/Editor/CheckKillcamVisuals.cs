@@ -44,6 +44,45 @@ public static class CheckKillcamVisuals
         }
     }
 
+    public static void CheckStreakNotifications()
+    {
+        if (!Application.isBatchMode) throw new InvalidOperationException("Run in Unity batch mode.");
+        const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+        var type = typeof(CrazyPlayer);
+        var receive = type.GetMethod("CrazyPlayerSet", BindingFlags.Static | BindingFlags.NonPublic);
+        var previous = CrazyPlayer.Instance;
+        var root = new GameObject("Streak HUD", typeof(RectTransform));
+        var message = Riptide.Message.Create().AddString("First blood").AddUShort(42);
+        try
+        {
+            CrazyPlayer.Instance = null;
+            receive.Invoke(null, new object[] { message });
+            var hud = root.AddComponent<CrazyPlayer>();
+            hud.item = root.GetComponent<RectTransform>();
+            type.GetMethod("Awake", flags).Invoke(hud, null);
+            hud.enabled = false;
+            receive.Invoke(null, new object[] { message });
+            hud.enabled = true;
+            receive.Invoke(null, new object[] { message });
+            var queue = (System.Collections.Generic.Queue<CrazyPlayer.CrazyPlayerData>)
+                type.GetField("data", flags).GetValue(hud);
+            if (queue.Count != 1 || queue.Peek().id != 42 || queue.Peek().str != "First blood")
+                throw new Exception("Only the active HUD should accept the streak notification.");
+            // The player has left by the next frame. No UI or sound should be triggered.
+            type.GetMethod("Update", flags).Invoke(hud, null);
+            if (queue.Count != 0) throw new Exception("Stale notification remained queued.");
+            type.GetMethod("OnDestroy", flags).Invoke(hud, null);
+            if (CrazyPlayer.Instance) throw new Exception("Streak HUD still registered after teardown.");
+            Debug.Log("Streak notification lifecycle passed.");
+        }
+        finally
+        {
+            message.Release();
+            Object.DestroyImmediate(root);
+            CrazyPlayer.Instance = previous;
+        }
+    }
+
     public static void Check()
     {
         if (!Application.isBatchMode) throw new InvalidOperationException("Run this check in Unity batch mode.");
