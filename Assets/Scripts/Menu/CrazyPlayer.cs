@@ -25,6 +25,11 @@ public class CrazyPlayer : MonoBehaviour
         desiredPos = outScreenPos;
     }
 
+    private void OnDestroy()
+    {
+        if (Instance == this) Instance = null;
+    }
+
     private Vector2 desiredPos;
     public Vector2 outScreenPos, inScreenPos;
 
@@ -34,15 +39,15 @@ public class CrazyPlayer : MonoBehaviour
         if (data.Count > 0)
         {
             CrazyPlayerData d = data.Dequeue();
+            if (!ClientPlayer.list.TryGetValue(d.id, out var player) || !player || !player.playerState)
+                return;
+
             AudioManager.Instance.Play("hit_reverse");
             CancelInvoke(nameof(Clear));
-            if (ClientPlayer.list.TryGetValue(d.id, out var player))
-            {
-                title.SetText(d.str);
-                nameText.SetText(player.playerState.Username);
-                avatar.texture = player.playerState.AvatarImage;
-                desiredPos = inScreenPos;
-            }
+            title.SetText(d.str);
+            nameText.SetText(player.playerState.Username);
+            avatar.texture = player.playerState.AvatarImage;
+            desiredPos = inScreenPos;
             Invoke(nameof(Clear), 5f);
         }
     }
@@ -75,6 +80,9 @@ public class CrazyPlayer : MonoBehaviour
     [MessageHandler((ushort)ServerToClientId.CrazyPlayer, NetworkManager.PlayerHostedDemoMessageHandlerGroupId)]
     private static void CrazyPlayerSet(Message message)
     {
+        // A server can broadcast a streak while this client is still loading the match HUD.
+        if (!Instance || !Instance.isActiveAndEnabled) return;
+
         string title = message.GetString();
         ushort id = message.GetUShort();
 
