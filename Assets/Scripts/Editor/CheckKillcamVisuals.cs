@@ -12,6 +12,56 @@ using Object = UnityEngine.Object;
 
 public static class CheckKillcamVisuals
 {
+    public static void CheckPropHits()
+    {
+        if (!Application.isBatchMode) throw new InvalidOperationException("Run in Unity batch mode.");
+        var weapon = new GameObject("Prop hit check");
+        weapon.SetActive(false);
+        try
+        {
+            var rifle = weapon.AddComponent<AssaultRifle>();
+            var gun = typeof(Firearms).GetMethod("GunHit", BindingFlags.Instance | BindingFlags.NonPublic);
+            var melee = typeof(Firearms).GetMethod("Hit", BindingFlags.Instance | BindingFlags.NonPublic);
+            foreach (string name in new[] { "ClientSodaCan", "ClientCrate", "ClientPackage", "client_book" })
+            {
+                var prefab = AssetDatabase.LoadAssetAtPath<GameObject>($"Assets/Prefab/Multiplayer/{name}.prefab");
+                var prop = Object.Instantiate(prefab, Vector3.right * 10, Quaternion.identity);
+                try
+                {
+                    var collider = prop.GetComponent<Collider>();
+                    // Some checkouts omit the crate mesh. Keep the real prop root and body.
+                    if (collider is MeshCollider mesh && !mesh.sharedMesh)
+                    {
+                        Debug.Log($"Using a test box for the missing {name} mesh");
+                        var box = prop.AddComponent<BoxCollider>();
+                        box.size = Vector3.one / prop.transform.localScale.x;
+                        collider = box;
+                    }
+                    Physics.SyncTransforms();
+                    float distance = collider.bounds.extents.z + 1f;
+                    var ray = new Ray(collider.bounds.center - Vector3.forward * distance, Vector3.forward);
+                    if (!collider.Raycast(ray, out var hit, distance * 2) || !hit.rigidbody)
+                        throw new Exception($"Expected a physical hit on {name}");
+                    for (int i = 0; i < 6; i++)
+                    {
+                        if ((bool)gun.Invoke(rifle, new object[] { hit }))
+                            throw new Exception($"Unexpected player hit on {name}");
+                        melee.Invoke(rifle, new object[] { hit, false });
+                    }
+                    Debug.Log($"Prop hits passed for {name}");
+                }
+                finally
+                {
+                    Object.DestroyImmediate(prop);
+                }
+            }
+        }
+        finally
+        {
+            Object.DestroyImmediate(weapon);
+        }
+    }
+
     public static void CheckPickupEffects()
     {
         if (!Application.isBatchMode) throw new InvalidOperationException("Run in Unity batch mode.");

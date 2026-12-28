@@ -127,9 +127,8 @@ namespace Weapon
             for (int i = 0; i < cnt; i++)
             {
                 RaycastHit hit = hits[i];
-                if (hit.collider.gameObject.layer == LayerMask.NameToLayer("ClientPlayer"))
+                if (TryGetHitPlayer(hit, out var clientPlayer))
                 {
-                    ClientPlayer clientPlayer = hit.transform.root.GetComponent<ClientPlayer>();
                     if (hitPlayer.Contains(clientPlayer)) continue;
                     hitPlayer.Add(clientPlayer);
                 }
@@ -153,9 +152,8 @@ namespace Weapon
             for (int i = 0; i < cnt; i++)
             {
                 RaycastHit hit = hits[i];
-                if (hit.collider.gameObject.layer == LayerMask.NameToLayer("ClientPlayer"))
+                if (TryGetHitPlayer(hit, out var clientPlayer))
                 {
-                    ClientPlayer clientPlayer = hit.transform.root.GetComponent<ClientPlayer>();
                     if (hitPlayer.Contains(clientPlayer)) continue;
                     hitPlayer.Add(clientPlayer);
                 }
@@ -168,6 +166,14 @@ namespace Weapon
                 }
                 Hit(hit, false);
             }
+        }
+
+        // Network props such as vending-machine cans also use the ClientPlayer layer.
+        private static bool TryGetHitPlayer(RaycastHit hit, out ClientPlayer player)
+        {
+            player = null;
+            return hit.collider.gameObject.layer == LayerMask.NameToLayer("ClientPlayer") &&
+                hit.transform.root.TryGetComponent(out player);
         }
 
         void Hit(RaycastHit hit, bool wall)
@@ -205,10 +211,9 @@ namespace Weapon
                 NetworkManager.Instance.HitEnemy(clientEnemy.Id, hit.normal);
 
             }
-            else if (hit.collider.gameObject.layer == LayerMask.NameToLayer("ClientPlayer"))
+            else if (TryGetHitPlayer(hit, out var player))
             {
                 bool isHead = hit.collider.gameObject.CompareTag("Head");
-                ClientPlayer player = hit.transform.root.GetComponent<ClientPlayer>();
                 if (GameManager.Instance.setting.enableGore && GameManager.Instance.setting.spawnParticle)
                 {
                     ObjectPooler.Instance.SpawnFromPool("Blood", hit.point, Quaternion.LookRotation(hit.normal));
@@ -310,12 +315,10 @@ namespace Weapon
                         HitMarker3D h = ObjectPooler.Instance.SpawnFromPool("HitMarker", hit.point, Quaternion.LookRotation(MoveCamera.Instance.transform.position - hit.point)).GetComponent<HitMarker3D>();
                         h.text.SetText(damage.ToString());
                     }
-                    else if (hit.collider.gameObject.layer == LayerMask.NameToLayer("ClientPlayer"))
+                    else if (TryGetHitPlayer(hit, out var hitClient))
                     {
                         bool isHead = hit.collider.gameObject.CompareTag("Head");
-                        // int actualDamage = isHead ? damage * 2 : damage;
-                        ClientPlayer player = hit.transform.root.GetComponent<ClientPlayer>();
-                        if (player != null && !NetworkManager.Instance.IsTeamMode(player.playerState))
+                        if (!NetworkManager.Instance.IsTeamMode(hitClient.playerState))
                         {
                             if (isHead)
                             {
@@ -381,11 +384,11 @@ namespace Weapon
                                 NetworkManager.Instance.HitEnemy(clientEnemy.Id, hit.normal);
 
                             }
-                            else if (col.gameObject.layer == LayerMask.NameToLayer("ClientPlayer") && !clients.Contains(player))
+                            else if (player != null && col.gameObject.layer == LayerMask.NameToLayer("ClientPlayer") && !clients.Contains(player))
                             {
                                 clients.Add(player);
                                 bool isHead = col.gameObject.CompareTag("Head");
-                                if (player == null || NetworkManager.Instance.IsTeamMode(player.playerState)) continue;
+                                if (NetworkManager.Instance.IsTeamMode(player.playerState)) continue;
                                 // if(GameManager.Instance.setting.spawnParticle)Instantiate(PrefabManager.Instance.GetPrefab("Blood"), hit.point, Quaternion.LookRotation(hit.normal));
                                 HitMarker.Instance.StartHitMarker(isHead ? Color.yellow : Color.white);
 
@@ -533,7 +536,7 @@ namespace Weapon
 
                     return true;
                 }
-                else if (hit.collider.gameObject.layer == LayerMask.NameToLayer("ClientPlayer"))
+                else if (TryGetHitPlayer(hit, out var player))
                 {
                     bool isHead = hit.collider.gameObject.CompareTag("Head");
                     if (isHead)
@@ -544,8 +547,6 @@ namespace Weapon
                             AchievementManager.Instance.SetAchievement(AchievementManager.EAchievements.HEAD_SHOT);
                         }
                     }
-                    // int actualDamage = isHead ? damage * 2 : damage;
-                    ClientPlayer player = root.GetComponent<ClientPlayer>();
                     if (GameManager.Instance.setting.enableGore && GameManager.Instance.setting.spawnParticle)
                     {
                         ObjectPooler.Instance.SpawnFromPool("Blood", hit.point, Quaternion.LookRotation(hit.normal));
