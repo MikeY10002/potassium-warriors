@@ -1,4 +1,6 @@
-# Potassium Warriors · V2.0
+# Potassium Warriors · V2.1
+
+**[Download V2.1 for Windows (64-bit ZIP)](https://github.com/MikeY10002/potassium-warriors/releases/download/V2.1/Potassium-Warriors-V2.1-Windows-x64.zip)**
 
 Potassium Warriors is a personal fork of [Banana Shooter](https://github.com/Squalive/banana-shooter). Our goal is to add features we like while preserving the quirkiness of the original game.
 
@@ -12,7 +14,7 @@ Potassium Warriors is a personal fork of [Banana Shooter](https://github.com/Squ
 2. Right-click the Windows build ZIP and select **Extract All**. Keep the EXE together with `BananaShooter2_Data`, `MonoBleedingEdge`, `UnityPlayer.dll` and `steam_appid.txt`.
 3. Launch **`BananaShooter2.exe`**. The Steam **Play** button launches the original game. To play with friends, everyone should launch the same fork build before accepting an invite.
 
-**Can't find the EXE?** GitHub's **Code → Download ZIP** contains source files. Check [Potassium Warriors releases](https://github.com/MikeY10002/potassium-warriors/releases) for a Windows build. If none is listed, [build it locally](#build-the-exe).
+**Can't find the EXE?** Choose `Potassium-Warriors-V2.1-Windows-x64.zip` under [Releases](https://github.com/MikeY10002/potassium-warriors/releases). GitHub's **Code → Download ZIP** and **Source code** archives contain project files.
 
 **Music** — The bundled soundtrack files are silent. Put your own audio in `Music` beside the EXE, then restart the game. Start with `Music/BananaMenu.mp3` for the default menu. See the [full list of filenames](docs/soundtrack.txt) for both music boxes, the round ending and the radio.
 

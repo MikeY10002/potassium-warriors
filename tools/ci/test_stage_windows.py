@@ -36,6 +36,13 @@ class WindowsPackageTests(unittest.TestCase):
         self.assertEqual(files, set(REQUIRED) | {"LICENSE.md", "READ ME.txt", "Music/README.txt"})
         self.assertIn("a" * 40, (self.output / "READ ME.txt").read_text())
 
+    def test_release_instructions(self):
+        stage(self.root, "Builds/Windows", self.output, "a" * 40, release=True)
+        instructions = (self.output / "READ ME.txt").read_text()
+        self.assertIn("Potassium Warriors V2.1 | Windows x64 release", instructions)
+        self.assertIn("Run BananaShooter2.exe", instructions)
+        self.assertNotIn("GitHub Actions", instructions)
+
     def test_missing_file(self):
         (self.player / "UnityPlayer.dll").unlink()
         with self.assertRaisesRegex(ValueError, "Missing player file"):

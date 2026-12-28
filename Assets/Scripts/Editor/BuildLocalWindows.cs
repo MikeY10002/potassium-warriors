@@ -10,21 +10,25 @@ public static class BuildLocalWindows
     public static void Build()
     {
         var args = System.Environment.GetCommandLineArgs();
-        string folder = System.Array.IndexOf(args, "-modesBuild") >= 0 ? "Builds/Windows-Modes" :
+        bool release = System.Array.IndexOf(args, "-releaseBuild") >= 0;
+        string folder = release ? "Builds/Windows-Release" :
+            System.Array.IndexOf(args, "-modesBuild") >= 0 ? "Builds/Windows-Modes" :
             System.Array.IndexOf(args, "-pickupBuild") >= 0 ? "Builds/Windows-PickupFix" :
             System.Array.IndexOf(args, "-povBuild") >= 0 ? "Builds/Windows-POV" : "Builds/Windows";
         const BuildTargetGroup group = BuildTargetGroup.Standalone;
         var original = PlayerSettings.GetScriptingBackend(group);
+        var originalVersion = PlayerSettings.bundleVersion;
         Directory.CreateDirectory(folder);
         try
         {
             PlayerSettings.SetScriptingBackend(group, ScriptingImplementation.Mono2x);
+            if (release) PlayerSettings.bundleVersion = "2.1";
             var result = BuildPipeline.BuildPlayer(new BuildPlayerOptions
             {
                 scenes = EditorBuildSettings.scenes.Where(scene => scene.enabled).Select(scene => scene.path).ToArray(),
                 target = BuildTarget.StandaloneWindows64,
                 locationPathName = folder + "/BananaShooter2.exe",
-                options = BuildOptions.Development
+                options = release ? BuildOptions.None : BuildOptions.Development
             });
             if (result.summary.result != BuildResult.Succeeded)
                 throw new UnityEditor.Build.BuildFailedException("Windows build failed: " + result.summary.result);
@@ -33,6 +37,7 @@ public static class BuildLocalWindows
         }
         finally
         {
+            if (release) PlayerSettings.bundleVersion = originalVersion;
             PlayerSettings.SetScriptingBackend(group, original);
         }
     }
