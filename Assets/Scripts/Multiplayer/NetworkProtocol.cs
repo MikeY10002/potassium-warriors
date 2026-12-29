@@ -6,14 +6,15 @@ namespace Multiplayer
     // Bump Version when message IDs, field order or types, or the meaning of synced data change.
     public static class NetworkProtocol
     {
-        public const int Version = 2;
+        // V2.2 adds Evade maps and chaser data incompatible with the protocol 3 playtest.
+        public const int Version = 4;
 
         public const string LobbyKey = "ProtocolVersion";
 
         // Only the joining client negotiates. Hosts always advertise and require Version.
         public static int ClientVersion { get; private set; } = Version;
 
-        public static bool CanJoin(int advertised) => advertised == 1 || advertised == Version;
+        public static bool CanJoin(int advertised) => advertised == 1 || advertised == 2 || advertised == Version;
 
         public static Message ConnectMessage(int advertised = Version)
         {

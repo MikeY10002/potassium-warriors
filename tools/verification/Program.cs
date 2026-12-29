@@ -29,7 +29,10 @@ partial class Program
             Check(NetworkProtocol.ReadHealMaximum(empty, 125) == 125, "legacy heal changed max HP");
             return Task.CompletedTask;
         });
-        await Test("fork hosting and protocol 2 health after legacy join", () => {
+        await Test("V2.2 hosting and health after legacy joins", () => {
+            Check(NetworkProtocol.Version == 4 && NetworkProtocol.ConnectMessage(2).GetInt() == 2, "V2.1 join failed");
+            Check(!NetworkProtocol.IsCompatible(Riptide.Message.Create().AddInt(2)), "accepted V2.1 client");
+            Check(!NetworkProtocol.IsCompatible(Riptide.Message.Create().AddInt(3)), "accepted Merge 1 client");
             Check(!NetworkProtocol.CanJoin(0) && !NetworkProtocol.CanJoin(3), "unknown protocol accepted");
             Check(!NetworkProtocol.IsCompatible(Riptide.Message.Create().AddInt(1)), "host accepted legacy client");
             Check(NetworkProtocol.IsCompatible(NetworkProtocol.ConnectMessage()), "wrong local handshake");
@@ -260,6 +263,85 @@ partial class Program
                 if (line.Trim().StartsWith("path: ")) Check(File.Exists(Path.Combine(root.FullName, line.Trim().Substring(6))), "missing build scene: " + line);
             return Task.CompletedTask;
         });
+        await Test("Evade checkpoint 1: mode shell, NavMesh maps, protocol and assets", () => {
+            EvadeTests.RunCheckpoint1(root);
+            return Task.CompletedTask;
+        });
+        await Test("Evade checkpoint 2: chaser AI, speed calibration, red proximity filter and placeholder assets", () => {
+            EvadeTests.RunCheckpoint2(root);
+            return Task.CompletedTask;
+        });
+        await Test("Evade checkpoint 3: round loop, 3-minute timer, early wipe end and survivor ranking", () => {
+            EvadeTests.RunCheckpoint3(root);
+            return Task.CompletedTask;
+        });
+        await Test("Evade checkpoint 4: downed/crawl, Q carry/set down, hold E revive and 3rd-down elimination", () => {
+            EvadeTests.RunCheckpoint4(root);
+            return Task.CompletedTask;
+        });
+        await Test("Evade checkpoint 5: special rounds every 3rd round (extra/faster/darkness/moon jump/invisible)", () => {
+            EvadeTests.RunCheckpoint5(root);
+            return Task.CompletedTask;
+        });
+        await Test("Evade checkpoint 6: Banana Shooter twist (grapple on, chaser knockback shove, guns off)", () => {
+            EvadeTests.RunCheckpoint6(root);
+            return Task.CompletedTask;
+        });
+        await Test("Evade audit: disconnect/void/spectate mid-carry & mid-revive cleanup", () => {
+            EvadeTests.RunDisconnectAndEdgeCaseTests();
+            return Task.CompletedTask;
+        });
+        await Test("Evade audit: NavMesh-less fallback, URP shaders, audio rolloff, PNG alpha & packet symmetry", () => {
+            EvadeTests.RunUnityRuntimeAndProtocolAudit(root);
+            return Task.CompletedTask;
+        });
+        await Test("Evade audit: guns blocked in Evade and restored when switching to standard modes", () => {
+            var manager = Shots();
+            var player = Player(1);
+            NetworkServerManager.ServerGameMode = GameMode.Evade;
+            InvokeStatic(typeof(LagCompensationManager), "Shoot", (ushort)1, new Riptide.Message());
+            Invoke(manager, "FixedUpdate");
+            Check(player.Weapon.Attacks == 0 && NetworkServerManager.Instance.Hits == 0, "gun shot was processed in Evade mode");
+
+            NetworkServerManager.ServerGameMode = GameMode.Brawl;
+            InvokeStatic(typeof(LagCompensationManager), "Shoot", (ushort)1, new Riptide.Message());
+            Invoke(manager, "FixedUpdate");
+            Check(player.Weapon.Attacks == 1 && NetworkServerManager.Instance.Hits == 1, "gun shot failed after switching back to standard mode");
+            NetworkServerManager.ServerGameMode = GameMode.None;
+            return Task.CompletedTask;
+        });
+        await Test("Evade fix 1: generous XZ+vertical pickup/revive reach and look-direction preference", () => {
+            EvadeTests.RunFix1GenerousPickupReviveTests(root);
+            return Task.CompletedTask;
+        });
+        await Test("Evade fix 2: carry view ShadowsOnly for local carrier, lowered fireman carry, and renderer restore", () => {
+            EvadeTests.RunFix2CarryViewTests(root);
+            return Task.CompletedTask;
+        });
+        await Test("Evade fix 3: 30s head start, single visible spawn spot, distance/relax rules, stagger, and marker fade", () => {
+            EvadeTests.RunFix3HeadStartAndSpawnSpotTests(root);
+            return Task.CompletedTask;
+        });
+        await Test("Evade fix 4: chaser visual lag measurement, velocity extrapolation, and runner-favoring contact", () => {
+            EvadeTests.RunFix4HitboxVisualLagTests(root);
+            return Task.CompletedTask;
+        });
+        await Test("Evade fix 5: tracking nerf (sight 40, lose 55, memory 5, climb clamped to lose range)", () => {
+            EvadeTests.RunFix5TrackingNerfTests();
+            return Task.CompletedTask;
+        });
+        await Test("Evade fix 6: floor-measured ledge drops, partial/stalled/wander island drops, and climb-drop hysteresis", () => {
+            EvadeTests.RunFix6StuckOnTopDropTests(root);
+            return Task.CompletedTask;
+        });
+        await Test("Evade fix 7: nextbot killcams (zero-alloc ring buffer, chase cam, timer pause, early cancel, 3rd-down spectate)", () => {
+            EvadeTests.RunFix7NextbotKillcamTests(root);
+            return Task.CompletedTask;
+        });
+        await Test("Evade massive mall Milestone 5: 60/45 spawns, 12-16 scaling, MaxTrackedChasers=32, packet budget, dispersion, LayoutVersion, EvadeMallCapture", () => {
+            EvadeTests.RunMassiveMallMilestone5Tests(root);
+            return Task.CompletedTask;
+        });
     }
     static async Task Test(string name, Func<Task> test)
     {
@@ -287,7 +369,7 @@ partial class Program
             return;
         }
     }
-    static LagCompensationManager Shots() { ServerPlayer.list.Clear(); NetworkServerManager.Instance = new NetworkServerManager(); var manager = new LagCompensationManager(); Invoke(manager, "Awake"); return manager; }
+    static LagCompensationManager Shots() { ServerPlayer.list.Clear(); NetworkServerManager.ServerGameMode = GameMode.None; NetworkServerManager.Instance = new NetworkServerManager(); var manager = new LagCompensationManager(); Invoke(manager, "Awake"); return manager; }
     static ServerPlayer Player(ushort id) { var p = new ServerPlayer { Id = id }; ServerPlayer.list[id] = p; NetworkServerManager.Instance.Server.Connected.Add(id); return p; }
     class objectWithNoSerialization { }
 }

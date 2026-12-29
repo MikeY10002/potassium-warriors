@@ -1,6 +1,6 @@
-# Potassium Warriors · V2.1
+# Potassium Warriors · V2.2
 
-**[V2.1 für Windows herunterladen (64-Bit-ZIP)](https://github.com/MikeY10002/potassium-warriors/releases/download/V2.1/Potassium-Warriors-V2.1-Windows-x64.zip)**
+**[V2.2 für Windows herunterladen (64-Bit-ZIP)](https://github.com/MikeY10002/potassium-warriors/releases/download/V2.2/Potassium-Warriors-V2.2-Windows-x64.zip)**
 
 Potassium Warriors ist ein Community-Fork von [Banana Shooter](https://github.com/Squalive/banana-shooter). Wir wollen Funktionen einbauen, die uns gefallen, und dabei den schrägen Charme des Originals bewahren.
 
@@ -8,13 +8,15 @@ Potassium Warriors ist ein Community-Fork von [Banana Shooter](https://github.co
 
 ## Unter Windows spielen
 
+V2.2 enthält auch Evade. Wähle im [Launcher 1.2](Tools/PotassiumLauncher/README.md) **Main** und stimme im Spiel für Evade auf Abandoned Mall oder Mega Mall. Für den Beitritt zu einem V2.2-Server brauchen alle die aktualisierte Version.
+
 **Du hast schon die Windows-Version?** Entpacke die ZIP-Datei, öffne Steam und starte **`BananaShooter2.exe`** per Doppelklick. Dafür brauchst du kein Unity.
 
 1. Melde dich bei Steam an und füge das kostenlose [Banana Shooter](https://store.steampowered.com/app/1949740/Banana_Shooter/) deiner Bibliothek hinzu. Lass Steam geöffnet und schließe das Originalspiel.
 2. Klicke mit der rechten Maustaste auf die ZIP-Datei und wähle **Alle extrahieren**. Lass die EXE zusammen mit `BananaShooter2_Data`, `MonoBleedingEdge`, `UnityPlayer.dll` und `steam_appid.txt` im selben Ordner.
 3. Starte **`BananaShooter2.exe`**. Die Schaltfläche **Spielen** in Steam startet das Original. Für eine gemeinsame Partie sollten alle dieselbe Version des Forks starten, bevor sie eine Einladung annehmen.
 
-**Du findest die EXE nicht?** Wähle unter [Releases](https://github.com/MikeY10002/potassium-warriors/releases) die Datei `Potassium-Warriors-V2.1-Windows-x64.zip`. Über **Code → Download ZIP** und **Source code** erhältst du den Quellcode.
+**Du findest die EXE nicht?** Wähle unter [Releases](https://github.com/MikeY10002/potassium-warriors/releases) die Datei `Potassium-Warriors-V2.2-Windows-x64.zip`. Über **Code → Download ZIP** und **Source code** erhältst du den Quellcode.
 
 ![Banana Shooter im Spiel](docs/images/hero.jpg)
 
