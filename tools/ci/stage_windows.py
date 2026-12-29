@@ -66,7 +66,7 @@ def stage(project, build, output, revision, reused=False, release=False):
     if release:
         provenance = "Windows x64 release"
     (output / "READ ME.txt").write_text(
-        f"Potassium Warriors V2.1 | {provenance}\nSource revision: {revision}\n\n"
+        f"Potassium Warriors V2.2 | {provenance}\nSource revision: {revision}\n\n"
         "Extract the whole ZIP to a new folder. Keep the files together.\n"
         "Open Steam with Banana Shooter in your library. Close the original game.\n"
         "Run BananaShooter2.exe here. Everyone should use the same build.\n"

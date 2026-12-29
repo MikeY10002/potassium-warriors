@@ -50,6 +50,7 @@ public abstract class GameModes : MonoBehaviour
             case GameMode.OneShotOneKill: return host.AddComponent<OneShotOneKill>();
             case GameMode.RocketMode: return host.AddComponent<RocketMode>();
             case GameMode.PVE: return host.AddComponent<PVEMode>();
+            case GameMode.Evade: return host.AddComponent<Evade.EvadeMode>();
             default: return null;
         }
     }
@@ -310,6 +311,9 @@ public abstract class GameModes : MonoBehaviour
                 availablePlayers = ServerPlayer.list.Values.Where(e => !e.Eliminated)
                     .OrderByDescending(e => e.StayTime).ToArray();
 
+                break;
+            case GameMode.Evade:
+                availablePlayers = Evade.EvadeMode.SelectRoundWinners(ServerPlayer.list.Values);
                 break;
             default:
                 availablePlayers = ServerPlayer.list.Values.Where(e => !e.Eliminated)

@@ -1,6 +1,6 @@
-# Potassium Warriors · V2.1
+# Potassium Warriors · V2.2
 
-**[Download V2.1 for Windows (64-bit ZIP)](https://github.com/MikeY10002/potassium-warriors/releases/download/V2.1/Potassium-Warriors-V2.1-Windows-x64.zip)**
+**[Download V2.2 for Windows (64-bit ZIP)](https://github.com/MikeY10002/potassium-warriors/releases/download/V2.2/Potassium-Warriors-V2.2-Windows-x64.zip)**
 
 Potassium Warriors is a personal fork of [Banana Shooter](https://github.com/Squalive/banana-shooter). Our goal is to add features we like while preserving the quirkiness of the original game.
 
@@ -8,13 +8,15 @@ Potassium Warriors is a personal fork of [Banana Shooter](https://github.com/Squ
 
 ## Play on Windows
 
+V2.2 includes Evade alongside the existing modes. Select **Main** in [Launcher 1.2](Tools/PotassiumLauncher/README.md), then vote for Evade on Abandoned Mall or Mega Mall. Everyone joining a V2.2 host needs the updated game.
+
 **Already have the Windows build?** Extract the ZIP, open Steam, then double-click **`BananaShooter2.exe`** in the extracted folder. You can play a built copy without installing Unity.
 
 1. Sign in to Steam and add the free [Banana Shooter](https://store.steampowered.com/app/1949740/Banana_Shooter/) to your library. Leave Steam running and close the original game.
 2. Right-click the Windows build ZIP and select **Extract All**. Keep the EXE together with `BananaShooter2_Data`, `MonoBleedingEdge`, `UnityPlayer.dll` and `steam_appid.txt`.
 3. Launch **`BananaShooter2.exe`**. The Steam **Play** button launches the original game. To play with friends, everyone should launch the same fork build before accepting an invite.
 
-**Can't find the EXE?** Choose `Potassium-Warriors-V2.1-Windows-x64.zip` under [Releases](https://github.com/MikeY10002/potassium-warriors/releases). GitHub's **Code → Download ZIP** and **Source code** archives contain project files.
+**Can't find the EXE?** Choose `Potassium-Warriors-V2.2-Windows-x64.zip` under [Releases](https://github.com/MikeY10002/potassium-warriors/releases). GitHub's **Code → Download ZIP** and **Source code** archives contain project files.
 
 **Music** — The bundled soundtrack files are silent. Put your own audio in `Music` beside the EXE, then restart the game. Start with `Music/BananaMenu.mp3` for the default menu. See the [full list of filenames](docs/soundtrack.txt) for both music boxes, the round ending and the radio.
 

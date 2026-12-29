@@ -10,6 +10,10 @@ public static class BuildLocalWindows
     public static void Build()
     {
         var args = System.Environment.GetCommandLineArgs();
+        bool forceRebuildMall = System.Array.IndexOf(args, "-rebuildMall") >= 0;
+        EvadeClassicMallSceneBuilder.EnsureSceneBuiltAndRegistered(forceRebuildMall);
+        EvadeMallSceneBuilder.EnsureSceneBuiltAndRegistered(forceRebuildMall);
+
         bool release = System.Array.IndexOf(args, "-releaseBuild") >= 0;
         string folder = release ? "Builds/Windows-Release" :
             System.Array.IndexOf(args, "-modesBuild") >= 0 ? "Builds/Windows-Modes" :
@@ -22,7 +26,7 @@ public static class BuildLocalWindows
         try
         {
             PlayerSettings.SetScriptingBackend(group, ScriptingImplementation.Mono2x);
-            if (release) PlayerSettings.bundleVersion = "2.1";
+            if (release) PlayerSettings.bundleVersion = "2.2";
             var result = BuildPipeline.BuildPlayer(new BuildPlayerOptions
             {
                 scenes = EditorBuildSettings.scenes.Where(scene => scene.enabled).Select(scene => scene.path).ToArray(),
